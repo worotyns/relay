@@ -75,6 +75,7 @@ export function PostRow({
   }, [editing])
 
   const isAgent = post.author.user_type === 'agent'
+  const isGuest = post.author.user_type === 'guest'
   const deleted = Boolean(post.deleted_at)
   const canModify = Boolean(user && (post.author.id === user.id || user.is_instance_admin))
   const run = post.agent_run
@@ -284,6 +285,7 @@ export function PostRow({
         <Avatar user={post.author} />
         <span className="post-author">{post.author.display_name}</span>
         {isAgent && <span className="agent-pill">AGENT</span>}
+        {isGuest && <span className="guest-pill">EMAIL GUEST</span>}
         <RelativeTime iso={post.created_at} className="post-time" />
         {post.pinned_at && (
           <span className="pin-mark" title="Pinned in this Space">

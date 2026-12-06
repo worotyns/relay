@@ -35,6 +35,30 @@ smtp:
   from: "relay@localhost"
   tls: true
 
+# Email integration. Disabled by default. Credentials are read from this file
+# or IMAP_* / POP3_* environment variables and are never exposed by the API.
+mail:
+  enabled: false
+  address: "inbox@example.com"      # plus addressing: inbox+space@example.com
+  contact: "inbox@example.com"      # Reply-To for notifications
+  default_space: general
+  policy: quarantine                 # open | domain | allowlist | quarantine
+  allowed_domains: []
+  inbound:
+    driver: imap                     # imap | pop3
+    host: "${IMAP_HOST}"
+    port: 993
+    username: "${IMAP_USERNAME}"
+    password: "${IMAP_PASSWORD}"
+    mailbox: INBOX
+    tls: true
+    poll_seconds: 60
+  outbound:
+    enabled: true
+    from: "relay@example.com"
+  require_dkim: false
+  max_message_bytes: 10485760
+
 agents:
   provider: openrouter
   api_key: "${OPENROUTER_API_KEY}"

@@ -35,6 +35,28 @@ smtp:
   from: "relay@example.com"
   tls: true
 
+mail:
+  enabled: false
+  address: "${MAIL_ADDRESS}"
+  contact: "${MAIL_CONTACT}"
+  default_space: general
+  policy: quarantine
+  allowed_domains: []
+  inbound:
+    driver: imap
+    host: "${IMAP_HOST}"
+    port: 993
+    username: "${IMAP_USERNAME}"
+    password: "${IMAP_PASSWORD}"
+    mailbox: INBOX
+    tls: true
+    poll_seconds: 60
+  outbound:
+    enabled: true
+    from: "${MAIL_OUTBOUND_FROM}"
+  require_dkim: false
+  max_message_bytes: 10485760
+
 agents:
   provider: openrouter
   api_key: "${OPENROUTER_API_KEY}"

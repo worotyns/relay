@@ -1619,3 +1619,43 @@ func TestArtifactTokenScopesAreAccepted(t *testing.T) {
 		t.Fatalf("artifacts:write should create, got %d", got)
 	}
 }
+
+func TestEmailNotificationPrefsMerge(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	resp, body := alice.do(http.MethodGet, "/api/v1/notifications/email", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("get email prefs: %d %s", resp.StatusCode, body)
+	}
+	prefs := decode[struct {
+		Email    bool `json:"email"`
+		Mentions bool `json:"mentions"`
+		Replies  bool `json:"replies"`
+		Watch    bool `json:"watch"`
+	}](t, body)
+	if prefs.Email || !prefs.Watch {
+		t.Fatalf("unexpected defaults: %+v", prefs)
+	}
+	resp, body = alice.do(http.MethodPatch, "/api/v1/notifications/email", map[string]any{"email": true})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("patch email prefs: %d %s", resp.StatusCode, body)
+	}
+	// The general prefs endpoint must not reset fields it did not mention.
+	resp, body = alice.do(http.MethodPatch, "/api/v1/notifications/preferences", map[string]any{"mentions": false})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("patch prefs: %d %s", resp.StatusCode, body)
+	}
+	resp, body = alice.do(http.MethodGet, "/api/v1/notifications/email", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("get email prefs: %d %s", resp.StatusCode, body)
+	}
+	prefs = decode[struct {
+		Email    bool `json:"email"`
+		Mentions bool `json:"mentions"`
+		Replies  bool `json:"replies"`
+		Watch    bool `json:"watch"`
+	}](t, body)
+	if !prefs.Email || prefs.Mentions {
+		t.Fatalf("prefs did not merge: %+v", prefs)
+	}
+}

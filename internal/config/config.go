@@ -5,6 +5,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/mail"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -27,6 +28,7 @@ type Config struct {
 	Vault    VaultConfig    `yaml:"vault"`
 	Spaces   SpacesConfig   `yaml:"spaces"`
 	Media    MediaConfig    `yaml:"media"`
+	Mail     MailConfig     `yaml:"mail"`
 	Backups  BackupsConfig  `yaml:"backups"`
 	Log      LogConfig      `yaml:"log"`
 	DevMode  bool           `yaml:"dev_mode"`
@@ -121,6 +123,40 @@ type MediaConfig struct {
 	LocalPath string `yaml:"local_path"`
 }
 
+// MailConfig configures the inbound mailbox and outbound notification mail.
+// Credentials may come from YAML or the environment; they are never exposed by
+// the API or diagnostics.
+type MailConfig struct {
+	Enabled         bool               `yaml:"enabled"`
+	Address         string             `yaml:"address"`
+	Contact         string             `yaml:"contact"`
+	DefaultSpace    string             `yaml:"default_space"`
+	Policy          string             `yaml:"policy"`
+	AllowedDomains  []string           `yaml:"allowed_domains"`
+	Inbound         MailInboundConfig  `yaml:"inbound"`
+	Outbound        MailOutboundConfig `yaml:"outbound"`
+	RequireDKIM     bool               `yaml:"require_dkim"`
+	MaxMessageBytes int64              `yaml:"max_message_bytes"`
+}
+
+// MailInboundConfig selects the IMAP or POP3 inbox.
+type MailInboundConfig struct {
+	Driver      string `yaml:"driver"`
+	Host        string `yaml:"host"`
+	Port        int    `yaml:"port"`
+	Username    string `yaml:"username"`
+	Password    string `yaml:"password"`
+	Mailbox     string `yaml:"mailbox"`
+	TLS         bool   `yaml:"tls"`
+	PollSeconds int    `yaml:"poll_seconds"`
+}
+
+// MailOutboundConfig configures SMTP notification delivery.
+type MailOutboundConfig struct {
+	Enabled bool   `yaml:"enabled"`
+	From    string `yaml:"from"`
+}
+
 type BackupsConfig struct {
 	Keep int `yaml:"keep"`
 }
@@ -175,8 +211,16 @@ func Defaults() *Config {
 			Encryption:       "client_side_openpgp",
 			ServerDecryption: false,
 		},
-		Spaces:  SpacesConfig{DefaultVisibility: "instance"},
-		Media:   MediaConfig{MaxBytes: 8 << 20},
+		Spaces: SpacesConfig{DefaultVisibility: "instance"},
+		Media:  MediaConfig{MaxBytes: 8 << 20},
+		Mail: MailConfig{
+			Enabled:         false,
+			DefaultSpace:    "general",
+			Policy:          "quarantine",
+			Inbound:         MailInboundConfig{Driver: "imap", Port: 993, Mailbox: "INBOX", TLS: true, PollSeconds: 60},
+			Outbound:        MailOutboundConfig{Enabled: true},
+			MaxMessageBytes: 10 << 20,
+		},
 		Backups: BackupsConfig{Keep: 14},
 		Log:     LogConfig{Level: "info", Format: "json"},
 		DataDir: dataDir,
@@ -305,12 +349,90 @@ func applyEnv(c *Config) {
 	if v := os.Getenv("SMTP_TLS"); v != "" {
 		c.SMTP.TLS = v == "1" || strings.EqualFold(v, "true")
 	}
+	applyMailEnv(c)
 	if v := os.Getenv("VAPID_SUBJECT"); v != "" {
 		c.Push.Subject = v
 	}
 	if v := os.Getenv("RELAY_DEV_MODE"); v != "" {
 		c.DevMode = v == "1" || strings.EqualFold(v, "true")
 	}
+}
+
+func applyMailEnv(c *Config) {
+	if v := os.Getenv("MAIL_ENABLED"); v != "" {
+		c.Mail.Enabled = boolValue(v)
+	}
+	if v := os.Getenv("MAIL_ADDRESS"); v != "" {
+		c.Mail.Address = v
+	}
+	if v := os.Getenv("MAIL_CONTACT"); v != "" {
+		c.Mail.Contact = v
+	}
+	if v := os.Getenv("MAIL_DEFAULT_SPACE"); v != "" {
+		c.Mail.DefaultSpace = v
+	}
+	if v := os.Getenv("MAIL_POLICY"); v != "" {
+		c.Mail.Policy = v
+	}
+	if v := os.Getenv("MAIL_ALLOWED_DOMAINS"); v != "" {
+		c.Mail.AllowedDomains = splitCSV(v)
+	}
+	if v := os.Getenv("MAIL_INBOUND_DRIVER"); v != "" {
+		c.Mail.Inbound.Driver = v
+	}
+	if v := os.Getenv("MAIL_OUTBOUND_FROM"); v != "" {
+		c.Mail.Outbound.From = v
+	}
+	if v := os.Getenv("MAIL_OUTBOUND_ENABLED"); v != "" {
+		c.Mail.Outbound.Enabled = boolValue(v)
+	}
+	if v := os.Getenv("MAIL_REQUIRE_DKIM"); v != "" {
+		c.Mail.RequireDKIM = boolValue(v)
+	}
+	if v := os.Getenv("MAIL_MAX_MESSAGE_BYTES"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+			c.Mail.MaxMessageBytes = n
+		}
+	}
+	for _, prefix := range []string{"IMAP", "POP3"} {
+		if os.Getenv(prefix+"_HOST") == "" && os.Getenv(prefix+"_USERNAME") == "" {
+			continue
+		}
+		c.Mail.Inbound.Driver = strings.ToLower(prefix)
+		if v := os.Getenv(prefix + "_HOST"); v != "" {
+			c.Mail.Inbound.Host = v
+		}
+		if v := os.Getenv(prefix + "_PORT"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil {
+				c.Mail.Inbound.Port = n
+			}
+		}
+		if v := os.Getenv(prefix + "_USERNAME"); v != "" {
+			c.Mail.Inbound.Username = v
+		}
+		if v := os.Getenv(prefix + "_PASSWORD"); v != "" {
+			c.Mail.Inbound.Password = v
+		}
+		if v := os.Getenv(prefix + "_MAILBOX"); v != "" {
+			c.Mail.Inbound.Mailbox = v
+		}
+		if v := os.Getenv(prefix + "_TLS"); v != "" {
+			c.Mail.Inbound.TLS = boolValue(v)
+		}
+		// POP3 defaults to its implicit-TLS port unless configured.
+		if prefix == "POP3" && os.Getenv("POP3_PORT") == "" && c.Mail.Inbound.Port == 993 {
+			c.Mail.Inbound.Port = 995
+		}
+	}
+	if v := os.Getenv("MAIL_POLL_SECONDS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			c.Mail.Inbound.PollSeconds = n
+		}
+	}
+}
+
+func boolValue(v string) bool {
+	return v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "yes")
 }
 
 func splitCSV(raw string) []string {
@@ -365,6 +487,47 @@ func applyDerived(c *Config) {
 	if c.Database.BusyTimeoutMS <= 0 {
 		c.Database.BusyTimeoutMS = 5000
 	}
+	if c.Mail.Policy == "" {
+		c.Mail.Policy = "quarantine"
+	}
+	if c.Mail.DefaultSpace == "" {
+		c.Mail.DefaultSpace = "general"
+	}
+	if c.Mail.Inbound.Driver == "" {
+		c.Mail.Inbound.Driver = "imap"
+	}
+	if c.Mail.Inbound.Port <= 0 {
+		if c.Mail.Inbound.Driver == "pop3" {
+			c.Mail.Inbound.Port = 995
+		} else {
+			c.Mail.Inbound.Port = 993
+		}
+	}
+	if c.Mail.Inbound.Driver == "pop3" && c.Mail.Inbound.Port == 993 {
+		c.Mail.Inbound.Port = 995
+	}
+	if c.Mail.Inbound.Mailbox == "" {
+		c.Mail.Inbound.Mailbox = "INBOX"
+	}
+	if c.Mail.Inbound.PollSeconds <= 0 {
+		c.Mail.Inbound.PollSeconds = 60
+	}
+	if c.Mail.MaxMessageBytes <= 0 {
+		c.Mail.MaxMessageBytes = 10 << 20
+	}
+	if c.Mail.Outbound.From == "" {
+		c.Mail.Outbound.From = c.SMTP.From
+	}
+	if c.Mail.Outbound.From == "" {
+		c.Mail.Outbound.From = c.Mail.Address
+	}
+	if c.Mail.Contact == "" {
+		c.Mail.Contact = c.Mail.Address
+	}
+	c.Mail.Address = strings.ToLower(strings.TrimSpace(c.Mail.Address))
+	c.Mail.Contact = strings.ToLower(strings.TrimSpace(c.Mail.Contact))
+	c.Mail.DefaultSpace = strings.ToLower(strings.TrimSpace(c.Mail.DefaultSpace))
+	c.Mail.Policy = strings.ToLower(strings.TrimSpace(c.Mail.Policy))
 	c.Server.BaseURL = strings.TrimRight(c.Server.BaseURL, "/")
 }
 
@@ -425,6 +588,49 @@ func (c *Config) Validate() error {
 	if c.Vault.Encryption != "client_side_openpgp" {
 		errs = append(errs, "vault.encryption must be client_side_openpgp")
 	}
+	if c.Mail.Enabled {
+		if _, err := mail.ParseAddress(c.Mail.Address); err != nil {
+			errs = append(errs, "mail.address must be a valid email address")
+		}
+		if c.Mail.Contact != "" {
+			if _, err := mail.ParseAddress(c.Mail.Contact); err != nil {
+				errs = append(errs, "mail.contact must be a valid email address")
+			}
+		}
+		switch c.Mail.Inbound.Driver {
+		case "imap", "pop3":
+		default:
+			errs = append(errs, "mail.inbound.driver must be imap or pop3")
+		}
+		if c.Mail.Inbound.Host == "" || c.Mail.Inbound.Username == "" || c.Mail.Inbound.Password == "" {
+			errs = append(errs, "mail.inbound host, username and password are required")
+		}
+		if c.Mail.Inbound.Port < 1 || c.Mail.Inbound.Port > 65535 {
+			errs = append(errs, "mail.inbound.port must be 1..65535")
+		}
+		switch c.Mail.Policy {
+		case "open", "domain", "allowlist", "quarantine":
+		default:
+			errs = append(errs, "mail.policy must be open, domain, allowlist or quarantine")
+		}
+		if !validSlug(c.Mail.DefaultSpace) {
+			errs = append(errs, "mail.default_space must be a valid Space slug")
+		}
+		if c.Mail.Policy == "domain" && len(c.Mail.AllowedDomains) == 0 {
+			errs = append(errs, "mail.allowed_domains is required for the domain policy")
+		}
+		if c.Mail.Outbound.Enabled {
+			if _, err := mail.ParseAddress(c.Mail.Outbound.From); err != nil {
+				errs = append(errs, "mail.outbound.from must be a valid email address")
+			}
+			if c.SMTP.Host == "" {
+				errs = append(errs, "smtp.host is required when mail.outbound.enabled is true")
+			}
+		}
+		if c.Mail.MaxMessageBytes < 1024 {
+			errs = append(errs, "mail.max_message_bytes must be at least 1024")
+		}
+	}
 	if c.Log.Level == "" {
 		c.Log.Level = "info"
 	}
@@ -467,3 +673,20 @@ const SessionTTL = 30 * 24 * time.Hour
 
 // MagicLinkTTL is the magic-link lifetime.
 const MagicLinkTTL = 15 * time.Minute
+
+func validSlug(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for i, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-':
+			if i == 0 && r == '-' {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}

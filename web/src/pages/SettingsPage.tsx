@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Bell, Download, Hash, Keyboard, LogOut, Plus, Settings2, Smartphone, Sparkles, Users } from 'lucide-react'
+import { Bell, Download, Hash, Keyboard, LogOut, Mail, Plus, RefreshCw, Settings2, Smartphone, Sparkles, Trash2, Users } from 'lucide-react'
 import { useAuth } from '../app/AuthContext'
 import { useUI } from '../app/UIContext'
 import { api, errorMessage } from '../lib/api'
@@ -16,7 +16,7 @@ import {
   subscribeToPush,
   unsubscribeFromPush,
 } from '../lib/pwa'
-import type { APIToken, APITokenCreated, Agent, NotificationPrefs, Page, Space } from '../lib/types'
+import type { APIToken, APITokenCreated, Agent, MailQuarantineItem, MailStatus, NotificationPrefs, Page, Space } from '../lib/types'
 import { cn } from '../lib/utils'
 import { Avatar } from '../components/Avatar'
 import { Dialog } from '../components/Dialog'
@@ -64,6 +64,7 @@ export function SettingsPage() {
       <SpacesSection />
       <AgentsSection />
       <NotificationsSection />
+      {user?.is_instance_admin && <MailAdminSection />}
       <TokensSection />
       <InstallSection />
 
@@ -593,6 +594,157 @@ function TokensSection() {
   )
 }
 
+function MailAdminSection() {
+  const { toast } = useUI()
+  const queryClient = useQueryClient()
+  const statusQuery = useQuery({
+    queryKey: ['mail-status'],
+    queryFn: () => api.get<MailStatus>('/admin/mail'),
+  })
+  const quarantineQuery = useQuery({
+    queryKey: ['mail-quarantine'],
+    queryFn: () => api.get<Page<MailQuarantineItem>>('/admin/mail/quarantine'),
+  })
+  const [testTo, setTestTo] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const status = statusQuery.data
+
+  const runTest = async () => {
+    setBusy('test')
+    setError(null)
+    try {
+      const result = await api.post<{ inbound_ok: boolean; queued: boolean }>(
+        '/admin/mail/test',
+        testTo.trim() ? { to: testTo.trim() } : {},
+      )
+      toast(result.queued ? 'Inbound ok; test email queued.' : 'Inbound connection ok.', 'success')
+      await queryClient.invalidateQueries({ queryKey: ['mail-status'] })
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const quarantineAction = async (id: string, action: 'retry' | 'discard') => {
+    setBusy(id)
+    setError(null)
+    try {
+      await api.post(`/admin/mail/quarantine/${id}/${action}`)
+      toast(action === 'retry' ? 'Message retried.' : 'Message discarded.')
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['mail-quarantine'] }),
+        queryClient.invalidateQueries({ queryKey: ['mail-status'] }),
+      ])
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <section className="settings-section" id="email">
+      <div className="settings-section-head">
+        <h2>Email</h2>
+        <Mail size={13} className="text-faint" />
+      </div>
+      {statusQuery.isLoading ? (
+        <div className="text-[11px] text-faint">loading mail status…</div>
+      ) : statusQuery.isError ? (
+        <div className="banner banner-red">{errorMessage(statusQuery.error)}</div>
+      ) : !status ? null : (
+        <>
+          <div className="settings-row">
+            <div className="settings-row-main">
+              <div className="settings-row-title">
+                {status.enabled ? 'Inbound enabled' : 'Inbound disabled'}
+                {status.account?.last_error && <span className="ml-2 text-[9px] uppercase text-red">error</span>}
+              </div>
+              <div className="settings-row-sub">
+                {status.address || 'no address'} · {status.inbound_driver}/{status.host}:{status.port} ·{' '}
+                {status.mailbox} · policy {status.policy}
+              </div>
+              <div className="settings-row-sub">
+                plus addressing:{' '}
+                <code>{status.address ? `${status.address.split('@')[0]}+space@${status.address.split('@')[1] ?? ''}` : '—'}</code>
+                {' '}· default #{status.default_space}
+              </div>
+              <div className="settings-row-sub">
+                last poll {status.account?.last_poll_at ? new Date(status.account.last_poll_at).toLocaleString() : 'never'}
+                {' '}· uid {status.account?.last_uid ?? 0}
+                {' '}· outbox {status.stats?.outbox ?? 0}
+                {' '}· quarantine {status.stats?.quarantined ?? 0}
+              </div>
+              {status.account?.last_error && (
+                <div className="text-[10px] text-red">{status.account.last_error}</div>
+              )}
+            </div>
+            <button type="button" className="btn btn-sm" onClick={() => void runTest()} disabled={busy !== null || !status.enabled}>
+              <RefreshCw size={12} />
+              {busy === 'test' ? 'checking…' : 'test'}
+            </button>
+          </div>
+          <div className="flex items-center gap-2 py-1">
+            <input
+              value={testTo}
+              onChange={(e) => setTestTo(e.target.value)}
+              placeholder="optional test recipient email"
+              className="flex-1"
+            />
+            {testTo.trim() && (
+              <span className="text-[10px] text-faint">a test email is queued on the next outbox run</span>
+            )}
+          </div>
+          <div className="mt-2 border-t border-border pt-2">
+            <div className="section-title mb-1">Quarantine</div>
+            {quarantineQuery.isLoading ? (
+              <div className="text-[11px] text-faint">loading…</div>
+            ) : (quarantineQuery.data?.items.length ?? 0) === 0 ? (
+              <div className="text-[11px] text-faint">No quarantined messages.</div>
+            ) : (
+              quarantineQuery.data!.items.map((item) => (
+                <div key={item.id} className="settings-row">
+                  <div className="settings-row-main">
+                    <div className="settings-row-title">
+                      {item.subject || '(no subject)'}
+                      <span className="ml-2 text-[9px] uppercase text-yellow">{item.reason}</span>
+                    </div>
+                    <div className="settings-row-sub">
+                      {item.from_email || 'unknown sender'} · {new Date(item.created_at).toLocaleString()}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void quarantineAction(item.id, 'retry')}
+                    disabled={busy !== null}
+                  >
+                    retry
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={() => void quarantineAction(item.id, 'discard')}
+                    disabled={busy !== null}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+          <p className="mt-1 text-[10px] text-faint">
+            Credentials come from config/environment. Guests created from accepted senders cannot sign in.
+          </p>
+          {error && <div className="banner banner-red">{error}</div>}
+        </>
+      )}
+    </section>
+  )
+}
+
 function NotificationsSection() {
   return (
     <section className="settings-section">
@@ -702,6 +854,8 @@ function NotificationPrefsSection() {
       mentions: prefs.mentions,
       replies: prefs.replies,
       agent_responses: prefs.agent_responses,
+      email: prefs.email ?? false,
+      watch: prefs.watch ?? true,
       muted_spaces: prefs.muted_spaces ?? [],
       ...patch,
     }
@@ -726,6 +880,15 @@ function NotificationPrefsSection() {
       <label className="checkbox-row">
         <input
           type="checkbox"
+          checked={prefs.email ?? false}
+          disabled={busy}
+          onChange={(e) => void update({ email: e.target.checked })}
+        />
+        Email notifications
+      </label>
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
           checked={prefs.mentions}
           disabled={busy}
           onChange={(e) => void update({ mentions: e.target.checked })}
@@ -740,6 +903,15 @@ function NotificationPrefsSection() {
           onChange={(e) => void update({ replies: e.target.checked })}
         />
         Replies to my posts and comments
+      </label>
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          checked={prefs.watch ?? true}
+          disabled={busy}
+          onChange={(e) => void update({ watch: e.target.checked })}
+        />
+        Threads I watch
       </label>
       <label className="checkbox-row">
         <input

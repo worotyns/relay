@@ -50,9 +50,9 @@ type chainScanner interface {
 
 func scanUser(row chainScanner) (*User, error) {
 	var u User
-	var admin int
+	var admin, guest int
 	err := row.Scan(&u.ID, &u.Email, &u.Username, &u.DisplayName, &u.AvatarPath,
-		&u.UserType, &u.Status, &admin, &u.CreatedAt)
+		&u.UserType, &u.Status, &admin, &guest, &u.CreatedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -60,6 +60,12 @@ func scanUser(row chainScanner) (*User, error) {
 		return nil, err
 	}
 	u.IsInstanceAdmin = admin == 1
+	u.IsEmailGuest = guest == 1
+	if u.IsEmailGuest {
+		// Expose a distinct author type without changing the users table CHECK
+		// constraint. Guests can never authenticate regardless of this value.
+		u.UserType = "guest"
+	}
 	return &u, nil
 }
 
@@ -95,7 +101,7 @@ func scanAuthor(row chainScanner) (*Author, error) {
 
 func (s *Store) userByID(ctx context.Context, id string) (*User, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT id,email,username,display_name,avatar_path,
-		user_type,status,is_instance_admin,created_at FROM users WHERE id = ?`, id)
+		user_type,status,is_instance_admin,is_email_guest,created_at FROM users WHERE id = ?`, id)
 	return scanUser(row)
 }
 

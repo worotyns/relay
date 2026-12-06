@@ -40,7 +40,7 @@ func (s *Store) CreatePostSecret(ctx context.Context, postID, userID, payload st
 // GetPostSecret returns ciphertext for an authorized caller.
 func (s *Store) GetPostSecret(ctx context.Context, id string) (*PostSecret, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT s.id,s.post_id,s.created_by,u.username,u.display_name,
-		u.user_type,u.avatar_path,s.encrypted_payload,s.recipients_json,s.created_at
+		CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,u.avatar_path,s.encrypted_payload,s.recipients_json,s.created_at
 		FROM post_secrets s JOIN users u ON u.id = s.created_by WHERE s.id = ?`, id)
 	var sec PostSecret
 	var avatar sql.NullString
@@ -82,7 +82,7 @@ func (s *Store) DeletePostSecret(ctx context.Context, id string) error {
 // ListPostSecrets returns metadata (no ciphertext) for a post.
 func (s *Store) ListPostSecrets(ctx context.Context, postID string) ([]PostSecret, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT s.id,s.post_id,s.created_by,u.username,u.display_name,
-		u.user_type,u.avatar_path,s.recipients_json,s.created_at
+		CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,u.avatar_path,s.recipients_json,s.created_at
 		FROM post_secrets s JOIN users u ON u.id = s.created_by
 		WHERE s.post_id = ? ORDER BY s.created_at`, postID)
 	if err != nil {
@@ -115,7 +115,7 @@ func (s *Store) ListPostSecrets(ctx context.Context, postID string) ([]PostSecre
 
 func (s *Store) queryPostSecrets(ctx context.Context, ph string, args []any) (map[string][]PostSecret, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT s.id,s.post_id,s.created_by,u.username,u.display_name,
-		u.user_type,u.avatar_path,s.recipients_json,s.created_at
+		CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,u.avatar_path,s.recipients_json,s.created_at
 		FROM post_secrets s JOIN users u ON u.id = s.created_by
 		WHERE s.post_id IN (`+ph+`) ORDER BY s.created_at`, args...)
 	if err != nil {

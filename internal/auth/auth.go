@@ -108,6 +108,10 @@ func (s *Service) Verify(ctx context.Context, rawToken, ua, ip string) (*store.U
 	if user.Status != "active" {
 		return nil, "", "", store.ErrForbidden
 	}
+	if user.IsEmailGuest || user.UserType == "guest" {
+		// Email-only guests have no login, API, Vault or agent access.
+		return nil, "", "", store.ErrForbidden
+	}
 
 	sessionRaw, sessionHash, err := randomToken(32)
 	if err != nil {
@@ -150,6 +154,9 @@ func (s *Service) DevLogin(ctx context.Context, email, ua, ip string) (*store.Us
 	} else if err != nil {
 		return nil, "", "", err
 	}
+	if user.IsEmailGuest || user.UserType == "guest" {
+		return nil, "", "", store.ErrForbidden
+	}
 	sessionRaw, sessionHash, err := randomToken(32)
 	if err != nil {
 		return nil, "", "", err
@@ -170,7 +177,7 @@ func (s *Service) DevLogin(ctx context.Context, email, ua, ip string) (*store.Us
 func (s *Service) Authenticate(ctx context.Context, cookieValue, bearer string) (*store.User, *store.APIToken, error) {
 	if bearer != "" {
 		tok, user, err := s.store.APITokenByHash(ctx, HashToken(bearer))
-		if err != nil {
+		if err != nil || user == nil || user.IsEmailGuest || user.UserType == "guest" {
 			return nil, nil, store.ErrForbidden
 		}
 		return user, tok, nil
@@ -179,7 +186,7 @@ func (s *Service) Authenticate(ctx context.Context, cookieValue, bearer string) 
 		return nil, nil, store.ErrForbidden
 	}
 	sess, user, err := s.store.SessionByTokenHash(ctx, HashToken(cookieValue))
-	if err != nil {
+	if err != nil || user == nil || user.IsEmailGuest || user.UserType == "guest" {
 		return nil, nil, store.ErrForbidden
 	}
 	s.store.TouchSession(ctx, sess.ID, sess.LastSeenAt)

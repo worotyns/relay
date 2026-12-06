@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -15,7 +18,7 @@ func (s *Store) UserByID(ctx context.Context, id string) (*User, error) {
 // UserByEmail looks up by normalized email.
 func (s *Store) UserByEmail(ctx context.Context, email string) (*User, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT id,email,username,display_name,avatar_path,
-		user_type,status,is_instance_admin,created_at FROM users WHERE email = ?`,
+		user_type,status,is_instance_admin,is_email_guest,created_at FROM users WHERE email = ?`,
 		strings.ToLower(strings.TrimSpace(email)))
 	return scanUser(row)
 }
@@ -23,14 +26,15 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (*User, error) {
 // UserByUsername looks up by username.
 func (s *Store) UserByUsername(ctx context.Context, username string) (*User, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT id,email,username,display_name,avatar_path,
-		user_type,status,is_instance_admin,created_at FROM users WHERE username = ?`,
+		user_type,status,is_instance_admin,is_email_guest,created_at FROM users WHERE username = ?`,
 		strings.ToLower(strings.TrimSpace(username)))
 	return scanUser(row)
 }
 
 // PublicUserByUsername returns a public profile.
 func (s *Store) PublicUserByUsername(ctx context.Context, username string) (*PublicUser, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT id,username,display_name,user_type,avatar_path,created_at
+	row := s.db.QueryRowContext(ctx, `SELECT id,username,display_name,
+		CASE WHEN is_email_guest = 1 THEN 'guest' ELSE user_type END,avatar_path,created_at
 		FROM users WHERE username = ?`, strings.ToLower(strings.TrimSpace(username)))
 	var u PublicUser
 	var avatar sql.NullString
@@ -73,6 +77,57 @@ func (s *Store) CreateUser(ctx context.Context, email, username, displayName str
 		return nil, err
 	}
 	return s.userByID(ctx, id)
+}
+
+// CreateGuestUser creates or reuses an email-only identity. Guest users never
+// authenticate; they exist so mail posts have a stable author and thread owner.
+func (s *Store) CreateGuestUser(ctx context.Context, email, displayName string) (*User, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" || !strings.Contains(email, "@") {
+		return nil, invalid("a valid email is required")
+	}
+	if existing, err := s.UserByEmail(ctx, email); err == nil {
+		if existing.IsEmailGuest {
+			return existing, nil
+		}
+		return nil, ErrConflict
+	} else if !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+	displayName = strings.TrimSpace(displayName)
+	if displayName == "" {
+		local := strings.SplitN(email, "@", 2)[0]
+		displayName = local
+	}
+	if len(displayName) > 80 {
+		displayName = displayName[:80]
+	}
+	sum := sha256.Sum256([]byte(email))
+	base := "mail-" + hex.EncodeToString(sum[:4])
+	for attempt := 0; attempt < 20; attempt++ {
+		username := base
+		if attempt > 0 {
+			username = fmt.Sprintf("%s%d", base, attempt)
+		}
+		id := NewID()
+		_, err := s.db.ExecContext(ctx, `INSERT INTO users
+			(id,email,username,display_name,user_type,status,is_instance_admin,is_email_guest,created_at)
+			VALUES (?,?,?,?, 'human','active',0,1,?)`,
+			id, email, username, displayName, Now())
+		if err == nil {
+			return s.userByID(ctx, id)
+		}
+		if !isUnique(err) {
+			return nil, err
+		}
+		if existing, lookup := s.UserByEmail(ctx, email); lookup == nil {
+			if existing.IsEmailGuest {
+				return existing, nil
+			}
+			return nil, ErrConflict
+		}
+	}
+	return nil, ErrConflict
 }
 
 // UpdateProfile changes display name, username and/or avatar.
@@ -126,7 +181,7 @@ func (s *Store) UsersByUsernames(ctx context.Context, usernames []string) (map[s
 		args[i] = strings.ToLower(u)
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id,email,username,display_name,avatar_path,
-		user_type,status,is_instance_admin,created_at FROM users WHERE username IN (`+placeholders+`)`, args...)
+		user_type,status,is_instance_admin,is_email_guest,created_at FROM users WHERE username IN (`+placeholders+`)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -265,6 +320,7 @@ func (s *Store) ActiveKeysForSpace(ctx context.Context, spaceID string) ([]Publi
 		JOIN users u ON u.id = k.user_id
 		JOIN space_members m ON m.user_id = k.user_id
 		WHERE m.space_id = ? AND k.revoked_at IS NULL AND u.user_type = 'human'
+		AND u.is_email_guest = 0
 		ORDER BY u.username, k.created_at`, spaceID)
 	if err != nil {
 		return nil, err

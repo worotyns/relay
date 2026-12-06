@@ -84,12 +84,15 @@ type NotificationPrefs struct {
 	Mentions       bool     `json:"mentions"`
 	Replies        bool     `json:"replies"`
 	AgentResponses bool     `json:"agent_responses"`
+	Email          bool     `json:"email"`
+	Watch          bool     `json:"watch"`
 	MutedSpaces    []string `json:"muted_spaces,omitempty"`
 }
 
-// DefaultNotificationPrefs enables mentions, replies and agent responses.
+// DefaultNotificationPrefs enables mentions, replies and agent responses. Email
+// is opt-in so an existing instance never starts sending mail unexpectedly.
 func DefaultNotificationPrefs() NotificationPrefs {
-	return NotificationPrefs{Mentions: true, Replies: true, AgentResponses: true}
+	return NotificationPrefs{Mentions: true, Replies: true, AgentResponses: true, Watch: true}
 }
 
 // ReadNotificationPrefs parses a user's preferences.
@@ -110,6 +113,12 @@ func ReadNotificationPrefs(raw string) NotificationPrefs {
 	}
 	if v, ok := m["agent_responses"].(bool); ok {
 		p.AgentResponses = v
+	}
+	if v, ok := m["email"].(bool); ok {
+		p.Email = v
+	}
+	if v, ok := m["watch"].(bool); ok {
+		p.Watch = v
 	}
 	if v, ok := m["muted_spaces"].([]any); ok {
 		for _, s := range v {

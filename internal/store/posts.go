@@ -108,7 +108,7 @@ func (s *Store) postByIdempotency(ctx context.Context, authorID, key string) (*P
 // GetPost returns a post with hydrated tags, media, reactions, mentions and run.
 func (s *Store) GetPost(ctx context.Context, id, viewerID string) (*Post, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT p.id,p.space_id,s.slug,s.name,p.author_id,
-		u.username,u.display_name,u.user_type,u.avatar_path,p.content,p.created_at,p.updated_at,
+		u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,u.avatar_path,p.content,p.created_at,p.updated_at,
 		p.deleted_at,p.reply_to_post_id,p.pinned_at,p.pinned_by,p.archived_at,p.archived_by,
 		(SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL)
 		FROM posts p JOIN spaces s ON s.id = p.space_id JOIN users u ON u.id = p.author_id
@@ -199,7 +199,7 @@ func (s *Store) ListPosts(ctx context.Context, viewerID string, spaceID *string,
 	args = append(args, limit+1)
 
 	q := `SELECT p.id,p.space_id,s.slug,s.name,p.author_id,u.username,u.display_name,
-		u.user_type,u.avatar_path,p.content,p.created_at,p.updated_at,p.deleted_at,
+		CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,u.avatar_path,p.content,p.created_at,p.updated_at,p.deleted_at,
 		p.reply_to_post_id,p.pinned_at,p.pinned_by,p.archived_at,p.archived_by,
 		(SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL)
 		FROM posts p JOIN spaces s ON s.id = p.space_id JOIN users u ON u.id = p.author_id
@@ -675,7 +675,7 @@ func (s *Store) ListMentionsForUser(ctx context.Context, userID string, limit in
 		limit = 30
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT m.id,m.post_id,m.comment_id,p.id,s.id,s.slug,
-		u.id,u.username,u.display_name,u.user_type,u.avatar_path,p.content,
+		u.id,u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,u.avatar_path,p.content,
 		COALESCE(c.content,''),m.created_at
 		FROM mentions m
 		LEFT JOIN comments c ON c.id = m.comment_id

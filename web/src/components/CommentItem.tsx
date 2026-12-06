@@ -28,6 +28,7 @@ export function CommentItem({ comment, postId, parent, depth = 0, spaceSlug, onR
   const [error, setError] = useState<string | null>(null)
 
   const isAgent = comment.author.user_type === 'agent'
+  const isGuest = comment.author.user_type === 'guest'
   const deleted = Boolean(comment.deleted_at)
   const canModify = Boolean(user && (comment.author.id === user.id || user.is_instance_admin))
 
@@ -52,6 +53,7 @@ export function CommentItem({ comment, postId, parent, depth = 0, spaceSlug, onR
         <Avatar user={comment.author} size={22} />
         <span className="post-author">{comment.author.display_name}</span>
         {isAgent && <span className="agent-pill">AGENT</span>}
+        {isGuest && <span className="guest-pill">EMAIL GUEST</span>}
         <RelativeTime iso={comment.created_at} className="post-time" />
         <span className="flex-1" />
         {!deleted && (
