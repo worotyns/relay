@@ -14,3 +14,4 @@ web/playwright-report/
 .env
 .env.*
 !.env.example
+docker-compose.prod.yml
