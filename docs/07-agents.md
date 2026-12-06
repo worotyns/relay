@@ -55,10 +55,13 @@ recovered because the job is durable.
 
 Only data the agent is allowed to see:
 
-1. Triggering post/comment and its thread (bounded: post + 20 comments + 20 ancestors).
-2. Space description and the last N posts (default 20) from assigned Spaces.
-3. Mentioning user and participant display names.
-4. Agent system prompt and tool definitions.
+1. Triggering post and comment (full text, up to 10 000 chars each).
+2. The triggering thread as a bounded excerpt: up to 20 comments, 1 000 chars each,
+   oldest first. The system prompt tells the agent to use `relay.comments.list` with
+   `limit`/`offset` when it needs the full conversation.
+3. Space description and the last N posts (default 20) from assigned Spaces.
+4. Mentioning user and participant display names.
+5. Agent system prompt and tool definitions.
 
 Vault content, private keys, other Spaces' Vault metadata and API tokens are never
 included. External content (post bodies, attachments' text) is untrusted input; it is
@@ -94,7 +97,7 @@ relay.timeline.list    { space_slug?, tag?, limit?, cursor? }
 relay.post.get         { post_id, include_comments? }
 relay.post.create      { space_slug, content, tag_slugs? }
 relay.comment.create   { post_id, content, parent_id? }
-relay.comments.list    { post_id, limit?, cursor? }
+relay.comments.list    { post_id, limit?, offset? }
 relay.spaces.list      {}
 relay.spaces.get       { slug }
 relay.mentions.list    { limit?, unread_only? }

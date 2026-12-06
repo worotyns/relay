@@ -517,12 +517,14 @@ var catalog = []Tool{
 		}, "post_id", "content"),
 	},
 	{
-		Name:        ToolCommentsList,
-		Description: "List the comment thread for a post.",
+		Name: ToolCommentsList,
+		Description: "List the comment thread for a post, with full comment bodies. " +
+			"Use limit+offset to page through long threads instead of assuming the context " +
+			"excerpt contains everything. Returns items, total, offset and has_more.",
 		Parameters: objSchema(map[string]any{
 			"post_id": stringSchema("Post id.", 1, 64),
-			"limit":   intSchema("Maximum number of comments (default 50).", 1, 100),
-			"cursor":  stringSchema("Opaque pagination cursor (reserved).", 1, 512),
+			"limit":   intSchema("Maximum number of comments (default 50, max 200).", 1, 200),
+			"offset":  intSchema("Pagination offset (default 0).", 0, 100000),
 		}, "post_id"),
 	},
 	{

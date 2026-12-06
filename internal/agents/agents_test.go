@@ -744,3 +744,64 @@ func TestContextInjectsReferencedCollectionSchemaOnly(t *testing.T) {
 		t.Fatal("collection items must not be injected, only the schema")
 	}
 }
+
+func TestTriggerCommentKeepsTenThousandCharacters(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	body := strings.Repeat("x", 9_500)
+	comment, err := st.CreateComment(context.Background(), store.CreateCommentInput{
+		PostID: f.post.ID, AuthorID: f.admin.ID, Content: body, MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := &store.AgentRun{
+		ID: "run-long-comment", AgentID: f.agent.ID, SpaceID: f.space.ID,
+		TriggerPostID: &f.post.ID, TriggerComment: &comment.ID, Depth: 0,
+	}
+	prompt, err := NewContextBuilder(st).Build(context.Background(), f.agent, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(prompt.User, body) {
+		t.Fatal("triggering comment was truncated below the 10k comment limit")
+	}
+}
+
+func TestCommentsListPagesAndReturnsFullBodies(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	ctx := context.Background()
+	body := strings.Repeat("y", 1_500)
+	for i := 0; i < 3; i++ {
+		if _, err := st.CreateComment(ctx, store.CreateCommentInput{
+			PostID: f.post.ID, AuthorID: f.admin.ID, Content: body, MaxAgentDepth: 2,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reg := NewRegistry(st, nil)
+	res := reg.Execute(ctx, agentContext(f), ToolCommentsList,
+		json.RawMessage(`{"post_id":"`+f.post.ID+`","limit":1,"offset":1}`))
+	if !res.OK {
+		t.Fatalf("comments.list failed: %+v", res.Error)
+	}
+	raw, _ := json.Marshal(res.Data)
+	var out struct {
+		Items []struct {
+			Content string `json:"content"`
+		} `json:"items"`
+		Total   int  `json:"total"`
+		Offset  int  `json:"offset"`
+		HasMore bool `json:"has_more"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Items) != 1 || out.Total != 3 || out.Offset != 1 || !out.HasMore {
+		t.Fatalf("unexpected page: %s", raw)
+	}
+	if len(out.Items[0].Content) != len(body) {
+		t.Fatalf("comment body truncated: %d chars", len(out.Items[0].Content))
+	}
+}

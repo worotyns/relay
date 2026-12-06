@@ -333,19 +333,35 @@ func (r *Registry) commentsList(ctx context.Context, cc CallContext, args map[st
 		return failResultFrom(err)
 	}
 	limit := intArg(args, "limit", 50)
-	if limit < 1 || limit > 100 {
+	if limit < 1 || limit > 200 {
 		limit = 50
+	}
+	offset := intArg(args, "offset", 0)
+	if offset < 0 {
+		offset = 0
 	}
 	flat := []store.Comment{}
 	walkComments(comments, func(c store.Comment) {
-		if len(flat) < limit {
-			c.Replies = nil
-			flat = append(flat, c)
-		}
+		c.Replies = nil
+		flat = append(flat, c)
 	})
+	total := len(flat)
+	if offset > total {
+		offset = total
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	page := flat[offset:end]
+	if page == nil {
+		page = []store.Comment{}
+	}
 	return okResult(map[string]any{
-		"items":    flat,
-		"has_more": len(flat) == limit,
+		"items":    page,
+		"total":    total,
+		"offset":   offset,
+		"has_more": end < total,
 	})
 }
 

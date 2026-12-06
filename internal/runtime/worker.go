@@ -22,7 +22,7 @@ const (
 	leaseHeartbeat     = 30 * time.Second
 	pollInterval       = 750 * time.Millisecond
 	defaultMaxTokens   = 4096
-	maxToolResultRunes = 8000
+	maxToolResultRunes = 24000
 	// DefaultDailyCostCapUSD limits total spend per agent per UTC day when the
 	// instance has no explicit daily cap.
 	DefaultDailyCostCapUSD = 10.0
