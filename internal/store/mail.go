@@ -260,6 +260,30 @@ func (s *Store) MailThreadByMessageID(ctx context.Context, messageID string) (*M
 	return &t, nil
 }
 
+// MailSubjectForPost returns the subject of the inbound message that created a post.
+func (s *Store) MailSubjectForPost(ctx context.Context, postID string) (string, error) {
+	var subject string
+	err := s.db.QueryRowContext(ctx, `SELECT subject FROM mail_messages
+		WHERE post_id = ? AND status = 'processed'
+		ORDER BY received_at DESC, rowid DESC LIMIT 1`, postID).Scan(&subject)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return subject, err
+}
+
+// MailSubjectForComment returns the subject of the inbound message that created a comment.
+func (s *Store) MailSubjectForComment(ctx context.Context, commentID string) (string, error) {
+	var subject string
+	err := s.db.QueryRowContext(ctx, `SELECT subject FROM mail_messages
+		WHERE comment_id = ? AND status = 'processed'
+		ORDER BY received_at DESC, rowid DESC LIMIT 1`, commentID).Scan(&subject)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return subject, err
+}
+
 // MailThreadForComment returns the newest Message-ID mapped to a comment.
 func (s *Store) MailThreadForComment(ctx context.Context, commentID string) (*MailThread, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT message_id,post_id,comment_id,created_at

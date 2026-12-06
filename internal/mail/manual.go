@@ -115,6 +115,9 @@ func (s *Service) SendManual(ctx context.Context, in ManualMessage) ([]string, e
 		if err != nil {
 			return ids, err
 		}
+		if err := s.store.AddMailThread(ctx, headers["Message-ID"], in.PostID, in.CommentID); err != nil {
+			return ids, err
+		}
 		ids = append(ids, row.ID)
 	}
 	if in.CardID != "" {

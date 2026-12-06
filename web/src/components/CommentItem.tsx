@@ -188,7 +188,7 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: 
         </div>
       ) : comment.email_card ? (
         <div className="comment-body">
-          <EmailCard card={comment.email_card} />
+          <EmailCard card={comment.email_card} spaceSlug={spaceSlug} postId={postId} />
         </div>
       ) : (
         <div className="comment-body">

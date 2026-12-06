@@ -454,6 +454,7 @@ type EmailCard struct {
 	Subject   string   `json:"subject"`
 	BodyMD    string   `json:"body_md"`
 	Status    string   `json:"status"`
+	Draft     bool     `json:"draft,omitempty"`
 	CreatedAt string   `json:"created_at"`
 	UpdatedAt string   `json:"updated_at"`
 }

@@ -3375,3 +3375,21 @@ hr {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.email-status-draft {
+  color: var(--yellow);
+  border-color: color-mix(in srgb, var(--yellow) 45%, var(--border));
+}
+
+.email-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.email-card-actions .text-faint {
+  margin-right: auto;
+}

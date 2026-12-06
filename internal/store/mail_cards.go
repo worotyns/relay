@@ -25,6 +25,27 @@ func (s *Store) CreateMailCard(ctx context.Context, postID, commentID *string, u
 	return s.GetMailCard(ctx, id)
 }
 
+// CreateMailDraftCard stores an agent-prepared draft. Bcc addresses stay
+// server-side; only their count is exposed on the card.
+func (s *Store) CreateMailDraftCard(ctx context.Context, postID, commentID *string, userID string,
+	to, cc, bcc []string, subject, body string) (*EmailCard, error) {
+	if (postID == nil) == (commentID == nil) {
+		return nil, invalid("exactly one of post_id/comment_id is required")
+	}
+	id := NewID()
+	now := Now()
+	_, err := s.db.ExecContext(ctx, `INSERT INTO mail_cards
+		(id,post_id,comment_id,created_by,to_json,cc_json,bcc_json,bcc_count,subject,body_md,status,
+		 draft,outbox_ids_json,created_at,updated_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?, 'queued', 1, '[]', ?,?)`,
+		id, postID, commentID, userID, jsonArray(to), jsonArray(cc), jsonArray(bcc), len(bcc),
+		subject, body, now, now)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetMailCard(ctx, id)
+}
+
 // GetMailCard returns one card with author metadata.
 func (s *Store) GetMailCard(ctx context.Context, id string) (*EmailCard, error) {
 	row := s.db.QueryRowContext(ctx, mailCardSelect+` WHERE c.id = ?`, id)
@@ -33,20 +54,25 @@ func (s *Store) GetMailCard(ctx context.Context, id string) (*EmailCard, error) 
 
 const mailCardSelect = `SELECT c.id,c.post_id,c.comment_id,c.created_by,u.username,
 	u.display_name,u.user_type,u.avatar_path,c.to_json,c.cc_json,c.bcc_count,
-	c.subject,c.body_md,c.status,c.created_at,c.updated_at
+	c.subject,c.body_md,c.status,c.draft,c.created_at,c.updated_at
 	FROM mail_cards c JOIN users u ON u.id = c.created_by`
 
 func scanMailCard(row chainScanner) (*EmailCard, error) {
 	var c EmailCard
 	var postID, commentID, avatar sql.NullString
 	var to, cc string
+	var draft int
 	if err := row.Scan(&c.ID, &postID, &commentID, &c.CreatedBy.ID, &c.CreatedBy.Username,
 		&c.CreatedBy.DisplayName, &c.CreatedBy.UserType, &avatar, &to, &cc,
-		&c.BccCount, &c.Subject, &c.BodyMD, &c.Status, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		&c.BccCount, &c.Subject, &c.BodyMD, &c.Status, &draft, &c.CreatedAt, &c.UpdatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
+	}
+	c.Draft = draft == 1
+	if c.Draft {
+		c.Status = "draft"
 	}
 	if postID.Valid {
 		c.PostID = &postID.String
@@ -71,20 +97,52 @@ func scanMailCard(row chainScanner) (*EmailCard, error) {
 
 // SetMailCardOutbox records the outbox rows belonging to a card.
 func (s *Store) SetMailCardOutbox(ctx context.Context, cardID string, ids []string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE mail_cards SET outbox_ids_json = ?, updated_at = ?
-		WHERE id = ?`, jsonArray(ids), Now(), cardID)
+	_, err := s.db.ExecContext(ctx, `UPDATE mail_cards SET outbox_ids_json = ?, draft = 0,
+		status = 'queued', updated_at = ? WHERE id = ?`, jsonArray(ids), Now(), cardID)
 	return err
+}
+
+// MailCardBcc returns the server-side Bcc addresses for a draft.
+func (s *Store) MailCardBcc(ctx context.Context, cardID string) ([]string, error) {
+	var raw string
+	if err := s.db.QueryRowContext(ctx, `SELECT bcc_json FROM mail_cards WHERE id = ?`, cardID).
+		Scan(&raw); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	out := []string{}
+	_ = json.Unmarshal([]byte(raw), &out)
+	return out, nil
+}
+
+// DeleteMailCard removes a draft card.
+func (s *Store) DeleteMailCard(ctx context.Context, cardID string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM mail_cards WHERE id = ? AND draft = 1`, cardID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // RefreshMailCardStatus recomputes queued/sent/failed from the outbox.
 func (s *Store) RefreshMailCardStatus(ctx context.Context, cardID string) (*EmailCard, error) {
 	var raw string
-	if err := s.db.QueryRowContext(ctx, `SELECT outbox_ids_json FROM mail_cards WHERE id = ?`,
-		cardID).Scan(&raw); err != nil {
+	var draft int
+	if err := s.db.QueryRowContext(ctx, `SELECT outbox_ids_json, draft FROM mail_cards WHERE id = ?`,
+		cardID).Scan(&raw, &draft); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
+	}
+	if draft == 1 {
+		return s.GetMailCard(ctx, cardID)
 	}
 	var ids []string
 	_ = json.Unmarshal([]byte(raw), &ids)

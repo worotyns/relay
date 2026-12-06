@@ -508,7 +508,8 @@ export interface EmailCard {
   bcc_count: number
   subject: string
   body_md: string
-  status: 'queued' | 'sent' | 'failed'
+  status: 'draft' | 'queued' | 'sent' | 'failed'
+  draft?: boolean
   created_at: string
   updated_at: string
 }

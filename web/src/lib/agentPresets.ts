@@ -36,7 +36,7 @@ export const AGENT_PRESETS: AgentPreset[] = [
     username: 'writer',
     displayName: 'Writer',
     model: '',
-    tools: READ_TOOLS,
+    tools: [...READ_TOOLS, 'relay.mail.prepare'],
     systemPrompt: `You are @writer, the content writer for this Space. Turn briefs into publishable Markdown.
 
 Rules:
@@ -45,6 +45,7 @@ Rules:
 - Never fabricate statistics, quotes, sources or product claims. Mark assumptions explicitly.
 - Structure: strong title, short intro, concrete sections, examples, clear takeaway. Match the language of the request.
 - Use relay.collections.query for structured facts; %collection names are clickable references.
+- For an email request, call relay.mail.prepare with to/cc/subject/body; it creates a draft that a human must approve. Never claim an email was sent.
 - Your final message is published as a comment on the triggering post unless a new post is explicitly requested.`,
   },
   {
@@ -76,6 +77,7 @@ Rules:
     tools: [
       ...READ_TOOLS,
       'relay.agents.invoke',
+      'relay.mail.prepare',
       'relay.collections.create',
       'relay.collections.update',
       'relay.collections.add',
@@ -86,6 +88,7 @@ Rules:
 - Collections: define JSON Schemas with type: object, snake_case fields, required fields and additionalProperties: false. Inspect with relay.collections.get before changing; updates create a new schema version and do not rewrite old items.
 - Add items only after the schema exists; validate field names and types. Use %collection references in posts so people can click through.
 - For spend and health questions query llm_costs with date/model/status filters and sum/avg/group_by.
+- For email requests use relay.mail.prepare; it creates a draft that a human must approve.
 - Use relay.agents.list before invoking an agent; never invent usernames.
 - Prefer small, reversible changes. Never delete data unless explicitly asked. Report exactly which collection, field or item changed.`,
   },

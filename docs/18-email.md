@@ -84,6 +84,21 @@ The plus suffix is validated against `spaces.slug` and the sender's write access
 - Bounces: mark the outbox failed; optionally disable a user's email notifications after
   repeated hard bounces (later).
 
+## Agent-prepared drafts (`relay.mail.prepare`)
+
+Agents can prepare an email but cannot send it:
+
+- `relay.mail.prepare { space_slug, to, cc?, bcc?, subject, body, post_id?, parent_id? }`
+  creates a normal post/comment plus an email card with status **draft**. Nothing is
+  queued to SMTP.
+- The card shows **Approve & send** and **Discard** to Space writers/admins. Approve
+  creates the outbox rows (Bcc included, still hidden from the Space); Discard removes
+  the draft card and soft-deletes its stream item.
+- Bcc addresses are stored server-side in `mail_cards.bcc_json`; only `bcc_count` is in
+  the card API.
+- There is deliberately no `relay.mail.send` tool. Agents must never claim an email was
+  sent — only that a draft is ready for approval.
+
 ## Manual send (`/mail`)
 
 A user can send an email from Relay without leaving the stream.

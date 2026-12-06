@@ -1,11 +1,62 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, Mail } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Check, ChevronDown, ChevronUp, Mail, X } from 'lucide-react'
+import { useAuth } from '../app/AuthContext'
+import { useUI } from '../app/UIContext'
+import { api, errorMessage } from '../lib/api'
 import type { EmailCard as EmailCardData } from '../lib/types'
 import { cn, relativeTime } from '../lib/utils'
 import { Markdown } from './Markdown'
 
-export function EmailCard({ card }: { card: EmailCardData }) {
+export function EmailCard({ card, spaceSlug, postId }: { card: EmailCardData; spaceSlug?: string; postId: string }) {
   const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const { user, spaces } = useAuth()
+  const { toast } = useUI()
+  const queryClient = useQueryClient()
+  const role = spaceSlug ? spaces.find((space) => space.slug === spaceSlug)?.role : undefined
+  const canApprove = Boolean(
+    card.draft &&
+      user &&
+      user.user_type === 'human' &&
+      (user.is_instance_admin || role === 'admin' || role === 'member'),
+  )
+
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ['posts'] })
+    void queryClient.invalidateQueries({ queryKey: ['thread', postId] })
+  }
+
+  const approve = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await api.post(`/mail/drafts/${card.id}/approve`)
+      refresh()
+      toast('Email approved and queued.', 'success')
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const discard = async () => {
+    if (!window.confirm('Discard this email draft?')) return
+    setBusy(true)
+    setError(null)
+    try {
+      await api.del(`/mail/drafts/${card.id}`)
+      refresh()
+      toast('Draft discarded.', 'success')
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="email-card">
       <div className="email-card-head">
@@ -26,9 +77,7 @@ export function EmailCard({ card }: { card: EmailCardData }) {
             {card.cc.join(', ')}
           </span>
         )}
-        {card.bcc_count > 0 && (
-          <span className="text-faint">bcc {card.bcc_count} hidden</span>
-        )}
+        {card.bcc_count > 0 && <span className="text-faint">bcc {card.bcc_count} hidden</span>}
         <span className="text-faint">by @{card.created_by.username}</span>
       </div>
       <button type="button" className="email-card-toggle" onClick={() => setOpen((v) => !v)}>
@@ -40,6 +89,18 @@ export function EmailCard({ card }: { card: EmailCardData }) {
           <Markdown>{card.body_md}</Markdown>
         </div>
       )}
+      {canApprove && (
+        <div className="email-card-actions">
+          <span className="text-[10px] text-faint">Agent draft — nothing has been sent.</span>
+          <button type="button" className="btn btn-sm" onClick={() => void discard()} disabled={busy}>
+            <X size={11} /> discard
+          </button>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => void approve()} disabled={busy}>
+            <Check size={11} /> {busy ? 'working…' : 'approve & send'}
+          </button>
+        </div>
+      )}
+      {error && <div className="banner banner-red mt-1">{error}</div>}
     </div>
   )
 }

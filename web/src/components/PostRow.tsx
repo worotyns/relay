@@ -440,7 +440,7 @@ export function PostRow({
           {error && <div className="banner banner-red mt-1">{error}</div>}
         </div>
       ) : post.email_card ? (
-        <EmailCard card={post.email_card} />
+        <EmailCard card={post.email_card} spaceSlug={post.space.slug} postId={post.id} />
       ) : (
         post.content && (
           <div className="post-body">

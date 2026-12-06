@@ -678,4 +678,32 @@ func TestNotificationThreadsHeadersAndHidesGuestHandles(t *testing.T) {
 			t.Fatalf("unwanted %q leaked into outbound:\n%s", unwanted, raw)
 		}
 	}
+	messageID := between(raw, "Message-ID: <", ">")
+	thread, err := h.store.MailThreadByMessageID(ctx, messageID)
+	if err != nil || thread.CommentID == nil || *thread.CommentID != reply.ID {
+		t.Fatalf("outbound thread mapping: %+v %v", thread, err)
+	}
+	// A reply to the notification must land under the original guest comment.
+	h.cfg.Mail.Policy = "open"
+	outcome, err := h.process(basicEmail("guest-reply-2@example.com", "guest@example.com",
+		"inbox+general@example.com", "Re: Propozycja publikowania", "Dziękuję",
+		map[string]string{"In-Reply-To": "<" + messageID + ">"}))
+	if err != nil || outcome != OutcomeProcessed {
+		t.Fatalf("guest reply: %v %v", outcome, err)
+	}
+	comments, err := h.store.ListComments(ctx, post.ID, h.admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, c := range comments {
+		for _, r := range c.Replies {
+			if r.Content == "Dziękuję" && r.ParentID != nil && *r.ParentID == original.ID {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("guest reply did not thread under original: %+v", comments)
+	}
 }

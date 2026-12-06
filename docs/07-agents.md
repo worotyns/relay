@@ -111,6 +111,7 @@ relay.collections.create { space_slug, slug, name, description?, schema }
 relay.collections.update { space_slug, collection, name?, description?, schema? }
 relay.collections.add    { space_slug, collection, item, post_id? }
 relay.collections.query  { space_slug, collection, filter?, sort?, limit?, aggregate? }
+relay.mail.prepare       { space_slug, to, cc?, bcc?, subject, body, post_id?, parent_id? }
 ```
 
 Rules for every tool:
@@ -121,6 +122,7 @@ Rules for every tool:
 - Structured result `{ ok: true, data }` or `{ ok: false, error: { code, message } }`;
   errors are shown to the model but never leak secrets.
 - Execution metadata (`run_id`, tool, duration, ok) goes to `agent_run_events`.
+- `mail.prepare` only creates a draft for human approval; there is no agent `mail.send`.
 - No shell, filesystem, network or Vault tools exist.
 
 Publishing: when the model produces a final assistant message, the runtime creates a

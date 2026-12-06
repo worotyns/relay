@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	netmail "net/mail"
 	"sort"
 	"strings"
 
@@ -103,6 +104,8 @@ func (r *Registry) Execute(ctx context.Context, cc CallContext, name string, raw
 		return r.collectionsAdd(ctx, cc, args)
 	case ToolCollectionsQuery:
 		return r.collectionsQuery(ctx, cc, args)
+	case ToolMailPrepare:
+		return r.mailPrepare(ctx, cc, args)
 	default:
 		return failResult("unknown_tool", "Unknown tool.")
 	}
@@ -742,6 +745,112 @@ func (r *Registry) collectionsGet(ctx context.Context, cc CallContext, args map[
 		return failResultFrom(err)
 	}
 	return okResult(collection)
+}
+
+func (r *Registry) mailPrepare(ctx context.Context, cc CallContext, args map[string]any) Result {
+	sp, e := r.spaceBySlug(ctx, strArg(args, "space_slug"), cc.ActorID)
+	if e != nil {
+		return failResult(e.Code, e.Message)
+	}
+	if e := r.authorize(ctx, cc, ToolMailPrepare, sp.ID, true); e != nil {
+		return failResult(e.Code, e.Message)
+	}
+	to, err := normalizeToolAddresses(stringSliceArg(args, "to"), true)
+	if err != nil {
+		return failResult("invalid_arguments", err.Error())
+	}
+	ccList, err := normalizeToolAddresses(stringSliceArg(args, "cc"), false)
+	if err != nil {
+		return failResult("invalid_arguments", err.Error())
+	}
+	bcc, err := normalizeToolAddresses(stringSliceArg(args, "bcc"), false)
+	if err != nil {
+		return failResult("invalid_arguments", err.Error())
+	}
+	if len(to)+len(ccList)+len(bcc) > 20 {
+		return failResult("invalid_arguments", "at most 20 recipients are allowed.")
+	}
+	subject := strings.TrimSpace(strArg(args, "subject"))
+	if subject == "" || len(subject) > 200 {
+		return failResult("invalid_arguments", "subject must be 1-200 characters.")
+	}
+	body := strings.TrimSpace(strArg(args, "body"))
+	if body == "" || len(body) > 30000 {
+		return failResult("invalid_arguments", "body must be 1-30000 characters.")
+	}
+
+	var postID, commentID *string
+	if raw := strings.TrimSpace(strArg(args, "post_id")); raw != "" {
+		post, err := r.store.GetPost(ctx, raw, cc.ActorID)
+		if err != nil {
+			return failResult("not_found", "Post not found.")
+		}
+		if post.Space.ID != sp.ID {
+			return failResult("invalid_arguments", "Post is in another Space.")
+		}
+		var parentID *string
+		if rawParent, ok := args["parent_id"].(string); ok && strings.TrimSpace(rawParent) != "" {
+			parent := strings.TrimSpace(rawParent)
+			parentID = &parent
+		}
+		comment, err := r.store.CreateComment(ctx, store.CreateCommentInput{
+			PostID: post.ID, AuthorID: cc.ActorID, ParentID: parentID, Content: body,
+			AgentDepth: agentDepth(cc), MaxAgentDepth: maxDepth(cc),
+		})
+		if err != nil {
+			return failResultFrom(err)
+		}
+		commentID = &comment.ID
+		postID = &post.ID
+		r.emit(ctx, "comment.created", sp.ID, cc.ActorID, map[string]any{
+			"post_id": post.ID, "comment": comment,
+		})
+	} else {
+		post, err := r.store.CreatePost(ctx, store.CreatePostInput{
+			SpaceID: sp.ID, AuthorID: cc.ActorID, Content: body,
+			AgentDepth: agentDepth(cc), MaxAgentDepth: maxDepth(cc),
+		})
+		if err != nil {
+			return failResultFrom(err)
+		}
+		postID = &post.ID
+		r.emit(ctx, "post.created", sp.ID, cc.ActorID, post)
+	}
+
+	card, err := r.store.CreateMailDraftCard(ctx, postID, commentID, cc.ActorID,
+		to, ccList, bcc, subject, body)
+	if err != nil {
+		return failResultFrom(err)
+	}
+	return okResult(map[string]any{
+		"card_id": card.ID, "post_id": postID, "comment_id": commentID,
+		"status": "draft",
+	})
+}
+
+func normalizeToolAddresses(raw []string, required bool) ([]string, error) {
+	out := make([]string, 0, len(raw))
+	seen := map[string]bool{}
+	for _, item := range raw {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		addr, err := netmail.ParseAddress(item)
+		if err != nil || !strings.Contains(addr.Address, "@") {
+			return nil, errors.New("invalid email address")
+		}
+		key := strings.ToLower(addr.Address)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, addr.Address)
+	}
+	if required && len(out) == 0 {
+		return nil, errors.New("at least one recipient is required")
+	}
+	return out, nil
 }
 
 func (r *Registry) collectionsCreate(ctx context.Context, cc CallContext, args map[string]any) Result {

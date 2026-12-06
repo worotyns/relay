@@ -108,8 +108,8 @@ func TestSchemaValidation(t *testing.T) {
 
 func TestOpenAISchemaShape(t *testing.T) {
 	defs := OpenAI(Definitions())
-	if len(defs) != 18 {
-		t.Fatalf("expected 18 tools, got %d", len(defs))
+	if len(defs) != 19 {
+		t.Fatalf("expected 19 tools, got %d", len(defs))
 	}
 	seen := map[string]bool{}
 	for _, def := range defs {
@@ -132,7 +132,7 @@ func TestOpenAISchemaShape(t *testing.T) {
 		ToolCommentsList, ToolSpacesList, ToolSpacesGet, ToolMentionsList, ToolAgentsList, ToolAgentsInvoke,
 		ToolArtifactsList, ToolArtifactsGet,
 		ToolCollectionsList, ToolCollectionsGet, ToolCollectionsAdd, ToolCollectionsQuery,
-		ToolCollectionsCreate, ToolCollectionsUpdate,
+		ToolCollectionsCreate, ToolCollectionsUpdate, ToolMailPrepare,
 	} {
 		if !seen[name] {
 			t.Fatalf("missing tool %s", name)
@@ -804,5 +804,32 @@ func TestCommentsListPagesAndReturnsFullBodies(t *testing.T) {
 	}
 	if len(out.Items[0].Content) != len(body) {
 		t.Fatalf("comment body truncated: %d chars", len(out.Items[0].Content))
+	}
+}
+
+func TestAgentPreparesMailDraft(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	res := NewRegistry(st, nil).Execute(context.Background(), agentContext(f), ToolMailPrepare,
+		json.RawMessage(`{"space_slug":"general","to":["anna@example.com"],"subject":"Hello","body":"Draft body"}`))
+	if !res.OK {
+		t.Fatalf("mail.prepare failed: %+v", res.Error)
+	}
+	raw, _ := json.Marshal(res.Data)
+	var out struct {
+		CardID string `json:"card_id"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	card, err := st.GetMailCard(context.Background(), out.CardID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !card.Draft || card.Status != "draft" || card.PostID == nil {
+		t.Fatalf("unexpected draft: %+v", card)
+	}
+	if len(card.To) != 1 || card.To[0] != "anna@example.com" {
+		t.Fatalf("recipients = %v", card.To)
 	}
 }

@@ -149,8 +149,22 @@ func (s *Service) notifyUser(ctx context.Context, user *store.User, kind NotifyK
 	if err != nil {
 		return err
 	}
-	_, err = s.store.EnqueueMailOutbox(ctx, msg)
-	return err
+	if _, err := s.store.EnqueueMailOutbox(ctx, msg); err != nil {
+		return err
+	}
+	// Remember our own Message-ID so a guest reply resolves back to this
+	// thread even when they answer the notification, not the original email.
+	if id := messageIDFromHeaders(msg.HeadersJSON); id != "" {
+		postID := post.ID
+		var commentID *string
+		if comment != nil && comment.ID != "" {
+			commentID = &comment.ID
+		}
+		if err := s.store.AddMailThread(ctx, id, &postID, commentID); err != nil {
+			s.warn("record outbound mail thread", "message_id", id, "error", err)
+		}
+	}
+	return nil
 }
 
 func (s *Service) composeNotification(ctx context.Context, user *store.User, post *store.Post, comment *store.Comment) (store.MailOutbox, error) {
@@ -162,7 +176,7 @@ func (s *Service) composeNotification(ctx context.Context, user *store.User, pos
 		domain = "relay.local"
 	}
 	slug := post.Space.Slug
-	subject := notificationSubject(post, comment)
+	subject := notificationSubject(ctx, s, post, comment)
 	messageID := fmt.Sprintf("relay.%s.%s.%s@%s", post.ID, objectID(comment), randomID(), domain)
 	replyTo := plusAddress(s.cfg.Mail.Contact, slug)
 	if replyTo == "" {
@@ -200,7 +214,25 @@ func objectID(comment *store.Comment) string {
 	return "post"
 }
 
-func notificationSubject(post *store.Post, comment *store.Comment) string {
+func notificationSubject(ctx context.Context, s *Service, post *store.Post, comment *store.Comment) string {
+	base := ""
+	if comment != nil && comment.ParentID != nil {
+		if subject, err := s.store.MailSubjectForComment(ctx, *comment.ParentID); err == nil {
+			base = subject
+		}
+	}
+	if base == "" {
+		if subject, err := s.store.MailSubjectForPost(ctx, post.ID); err == nil {
+			base = subject
+		}
+	}
+	if base != "" {
+		base = strings.TrimSpace(base)
+		if comment != nil {
+			return replySubject(base)
+		}
+		return base
+	}
 	title := firstLine(post.Content)
 	if utf8.RuneCountInString(title) > 90 {
 		title = string([]rune(title)[:90])
@@ -212,6 +244,36 @@ func notificationSubject(post *store.Post, comment *store.Comment) string {
 		return "Re: " + title
 	}
 	return title
+}
+
+func replySubject(subject string) string {
+	subject = strings.TrimSpace(subject)
+	for {
+		lower := strings.ToLower(subject)
+		prefix := ""
+		for _, candidate := range []string{"re:", "odp:", "aw:", "sv:"} {
+			if strings.HasPrefix(lower, candidate) {
+				prefix = candidate
+				break
+			}
+		}
+		if prefix == "" {
+			break
+		}
+		subject = strings.TrimSpace(subject[len(prefix):])
+	}
+	if subject == "" {
+		return "Re:"
+	}
+	return "Re: " + subject
+}
+
+func messageIDFromHeaders(raw string) string {
+	var headers map[string]string
+	if json.Unmarshal([]byte(raw), &headers) != nil {
+		return ""
+	}
+	return headers["Message-ID"]
 }
 
 func firstLine(s string) string {

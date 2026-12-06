@@ -90,6 +90,7 @@ const (
 	ToolCollectionsUpdate = "relay.collections.update"
 	ToolCollectionsAdd    = "relay.collections.add"
 	ToolCollectionsQuery  = "relay.collections.query"
+	ToolMailPrepare       = "relay.mail.prepare"
 )
 
 func okResult(data any) Result { return Result{OK: true, Data: data} }
@@ -161,7 +162,7 @@ func ReadToolNames() []string {
 func DefaultAgentToolNames() []string {
 	out := ReadToolNames()
 	out = append(out, ToolPostCreate, ToolAgentsInvoke, ToolCollectionsAdd,
-		ToolCollectionsCreate, ToolCollectionsUpdate)
+		ToolCollectionsCreate, ToolCollectionsUpdate, ToolMailPrepare)
 	sort.Strings(out)
 	return out
 }
@@ -649,6 +650,42 @@ var catalog = []Tool{
 			},
 			"post_id": stringSchema("Optional source post id in the same Space.", 1, 64),
 		}, "space_slug", "collection", "item"),
+	},
+	{
+		Name: ToolMailPrepare,
+		Description: "Prepare an email draft for human approval. It creates an email card in the Space " +
+			"but never sends anything; a human must approve it. Use this for outbound email instead of " +
+			"claiming the mail was sent.",
+		Write: true,
+		Scope: "mail:send",
+		Parameters: objSchema(map[string]any{
+			"space_slug": stringSchema("Space slug.", 2, 40),
+			"to": map[string]any{
+				"type":        "array",
+				"description": "Recipient email addresses (at least one).",
+				"maxItems":    20,
+				"items":       stringSchema("Email address.", 3, 254),
+			},
+			"cc": map[string]any{
+				"type":        "array",
+				"description": "Optional Cc addresses.",
+				"maxItems":    20,
+				"items":       stringSchema("Email address.", 3, 254),
+			},
+			"bcc": map[string]any{
+				"type":        "array",
+				"description": "Optional Bcc addresses; hidden from the card.",
+				"maxItems":    20,
+				"items":       stringSchema("Email address.", 3, 254),
+			},
+			"subject": stringSchema("Email subject.", 1, 200),
+			"body":    stringSchema("Email body (plain text or Markdown).", 1, 30000),
+			"post_id": stringSchema("Optional post id to prepare the email as a reply in that thread.", 1, 64),
+			"parent_id": map[string]any{
+				"type":        []any{"string", "null"},
+				"description": "Optional comment id to reply to (requires post_id).",
+			},
+		}, "space_slug", "to", "subject", "body"),
 	},
 	{
 		Name: ToolCollectionsQuery,
