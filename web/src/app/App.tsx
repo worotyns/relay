@@ -116,7 +116,7 @@ export function App() {
 
 function AppShell() {
   const { me, loading, spaces } = useAuth()
-  const { openPalette, openHelp, toast } = useUI()
+  const { openPalette, openHelp, openMembers, toast } = useUI()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const location = useLocation()
@@ -142,6 +142,19 @@ function AppShell() {
     onSettings: () => navigate('/settings'),
     onArtifacts: openSpacePath('artifacts'),
     onCollections: openSpacePath('collections'),
+    onAgents: () => navigate('/settings#agents'),
+    onMembers: () => {
+      const target = targetSpace()
+      if (!target) {
+        toast('Create or join a Space first.')
+        return
+      }
+      if (!me?.user.is_instance_admin && target.role !== 'admin') {
+        toast('Only a Space admin can manage members.')
+        return
+      }
+      openMembers(target.slug)
+    },
     onNext: () => window.dispatchEvent(new CustomEvent('relay:next')),
     onPrev: () => window.dispatchEvent(new CustomEvent('relay:prev')),
     onOpen: () => window.dispatchEvent(new CustomEvent('relay:open')),

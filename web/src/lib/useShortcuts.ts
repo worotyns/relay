@@ -9,6 +9,8 @@ export interface ShortcutHandlers {
   onSettings?: () => void
   onArtifacts?: () => void
   onCollections?: () => void
+  onAgents?: () => void
+  onMembers?: () => void
   onNext?: () => void
   onPrev?: () => void
   onOpen?: () => void
@@ -50,7 +52,7 @@ export function useShortcuts(handlers: ShortcutHandlers, enabled = true) {
       const target = event.target
 
       // Always available, even while typing.
-      if (mod && !event.altKey && event.key.toLowerCase() === 'k') {
+      if (mod && !event.altKey && ['k', 'p'].includes(event.key.toLowerCase())) {
         event.preventDefault()
         clearG()
         h.onPalette?.()
@@ -69,7 +71,8 @@ export function useShortcuts(handlers: ShortcutHandlers, enabled = true) {
 
       if (gTimer) {
         if (lower === 's' || lower === 'a' || lower === 'v' ||
-          lower === 'e' || lower === 'f' || lower === 'c') {
+          lower === 'e' || lower === 'f' || lower === 'c' ||
+          lower === 'o' || lower === 'm') {
           event.preventDefault()
           clearG()
           switch (lower) {
@@ -90,6 +93,12 @@ export function useShortcuts(handlers: ShortcutHandlers, enabled = true) {
               break
             case 'c':
               h.onCollections?.()
+              break
+            case 'o':
+              h.onAgents?.()
+              break
+            case 'm':
+              h.onMembers?.()
               break
           }
           return

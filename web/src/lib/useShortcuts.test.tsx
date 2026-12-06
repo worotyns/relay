@@ -12,6 +12,8 @@ function setup() {
     onSettings: vi.fn(),
     onArtifacts: vi.fn(),
     onCollections: vi.fn(),
+    onAgents: vi.fn(),
+    onMembers: vi.fn(),
     onNext: vi.fn(),
     onPrev: vi.fn(),
     onOpen: vi.fn(),
@@ -70,16 +72,17 @@ describe('keyboard shortcut state machine', () => {
     select.remove()
   })
 
-  it('always allows Cmd/Ctrl+K and Escape, even in inputs', () => {
+  it('always allows Cmd/Ctrl+K, Cmd/Ctrl+P and Escape, even in inputs', () => {
     const { handlers } = setup()
     const input = document.createElement('input')
     document.body.append(input)
 
     fireEvent.keyDown(input, { key: 'k', metaKey: true })
     fireEvent.keyDown(input, { key: 'K', ctrlKey: true })
+    fireEvent.keyDown(input, { key: 'p', metaKey: true })
     fireEvent.keyDown(input, { key: 'Escape' })
 
-    expect(handlers.onPalette).toHaveBeenCalledTimes(2)
+    expect(handlers.onPalette).toHaveBeenCalledTimes(3)
     expect(handlers.onEscape).toHaveBeenCalledTimes(1)
     input.remove()
   })
@@ -124,8 +127,14 @@ describe('navigation shortcuts', () => {
     fireEvent.keyDown(window, { key: 'f' })
     fireEvent.keyDown(window, { key: 'g' })
     fireEvent.keyDown(window, { key: 'c' })
+    fireEvent.keyDown(window, { key: 'g' })
+    fireEvent.keyDown(window, { key: 'o' })
+    fireEvent.keyDown(window, { key: 'g' })
+    fireEvent.keyDown(window, { key: 'm' })
     expect(handlers.onSettings).toHaveBeenCalledTimes(1)
     expect(handlers.onArtifacts).toHaveBeenCalledTimes(1)
     expect(handlers.onCollections).toHaveBeenCalledTimes(1)
+    expect(handlers.onAgents).toHaveBeenCalledTimes(1)
+    expect(handlers.onMembers).toHaveBeenCalledTimes(1)
   })
 })

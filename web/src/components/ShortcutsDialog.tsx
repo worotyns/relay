@@ -2,12 +2,15 @@ import { Dialog } from './Dialog'
 
 const SHORTCUTS: Array<[string, string]> = [
   ['⌘K / Ctrl K', 'Command palette'],
+  ['⌘P / Ctrl P', 'Command palette (alias)'],
   ['G then S', 'Switch Space'],
   ['G then A', 'All Activity'],
   ['G then V', 'Vault'],
   ['G then E', 'Settings'],
   ['G then F', 'Artifacts'],
   ['G then C', 'Collections'],
+  ['G then O', 'Agents'],
+  ['G then M', 'Manage members (Space admin)'],
   ['j / k', 'Next / previous post'],
   ['Enter', 'Open selected post'],
   ['R', 'Reply to selected post'],
@@ -52,8 +55,8 @@ export function ShortcutsDialog({ open, onClose }: ShortcutsDialogProps) {
         ))}
       </div>
       <p className="mt-3 text-[10.5px] text-faint">
-        Shortcuts are ignored while typing, except ⌘K, Esc and ⌘↵ to post. Every action also lives in the
-        palette.
+        Shortcuts are ignored while typing, except ⌘K/⌘P, Esc and ⌘↵ to post. Every action also
+        lives in the palette.
       </p>
     </Dialog>
   )

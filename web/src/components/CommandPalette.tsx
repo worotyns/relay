@@ -220,6 +220,7 @@ export function CommandPalette({
                   <Database size={13} className="text-cyan" />
                   <span>Collections</span>
                   <span className="text-faint text-[10px]">{targetSpace ? `#${targetSpace.slug}` : ''}</span>
+                  <Shortcut keys="G C" />
                 </Command.Item>
                 <Command.Item value="vault encrypted documents" onSelect={openVault}>
                   <Shield size={13} className="text-purple" />
@@ -240,12 +241,14 @@ export function CommandPalette({
                   <FileText size={13} className="text-cyan" />
                   <span>Artifacts</span>
                   <span className="text-faint text-[10px]">{targetSpace ? `#${targetSpace.slug}` : ''}</span>
+                  <Shortcut keys="G F" />
                 </Command.Item>
                 {isAdmin && currentSpace && (
                   <Command.Item value="manage members space admin" onSelect={() => run(() => onMembers(currentSpace.slug))}>
                     <Users size={13} />
                     <span>Manage members</span>
                     <span className="text-faint text-[10px]">#{currentSpace.slug}</span>
+                    <Shortcut keys="G M" />
                   </Command.Item>
                 )}
               </Command.Group>
@@ -268,11 +271,13 @@ export function CommandPalette({
                 <Command.Item value="settings preferences account" onSelect={() => run(() => navigate('/settings'))}>
                   <Settings size={13} />
                   <span>Settings</span>
+                  <Shortcut keys="G E" />
                 </Command.Item>
                 <Command.Item value="agents agent list create" onSelect={() => run(() => navigate('/settings#agents'))}>
                   <Sparkles size={13} className="text-purple" />
                   <span>Agents</span>
                   {user?.is_instance_admin && <span className="text-[9px] text-purple">admin</span>}
+                  <Shortcut keys="G O" />
                 </Command.Item>
                 <Command.Item value="keyboard shortcuts help keys" onSelect={() => run(onHelp)}>
                   <Keyboard size={13} />
