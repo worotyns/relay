@@ -13,7 +13,7 @@ var taskLineRe = regexp.MustCompile(`^(\s*[-*+] \[)([ xX])(\].*)$`)
 // ListPinnedPosts returns the pinned posts of a Space, newest pin first.
 func (s *Store) ListPinnedPosts(ctx context.Context, spaceID, viewerID string) ([]Post, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.space_id,s.slug,s.name,p.author_id,
-		u.username,u.display_name,u.user_type,u.avatar_path,p.content,p.created_at,p.updated_at,
+		u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,u.avatar_path,p.content,p.created_at,p.updated_at,
 		p.deleted_at,p.reply_to_post_id,p.pinned_at,p.pinned_by,p.archived_at,p.archived_by,
 		(SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL)
 		FROM posts p JOIN spaces s ON s.id = p.space_id JOIN users u ON u.id = p.author_id

@@ -744,6 +744,19 @@ hr {
   line-height: 1;
 }
 
+.guest-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--cyan) 45%, var(--border));
+  border-radius: 3px;
+  color: var(--cyan);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  line-height: 1;
+}
+
 .space-label {
   color: var(--cyan);
   font-size: 11px;

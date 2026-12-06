@@ -27,7 +27,7 @@ var fingerprintRe = regexp.MustCompile(`^[A-F0-9]{16,128}$`)
 func (s *Store) ListVaultNotes(ctx context.Context, spaceID string) ([]VaultNote, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT n.id,n.space_id,s.slug,s.name,n.current_revision,
 		n.metadata_json,n.created_at,n.updated_at,n.deleted_at,
-		u.id,u.username,u.display_name,u.user_type,u.avatar_path,
+		u.id,u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,u.avatar_path,
 		r.encrypted_payload,r.recipients_json
 		FROM vault_notes n
 		JOIN spaces s ON s.id = n.space_id
@@ -54,7 +54,7 @@ func (s *Store) ListVaultNotes(ctx context.Context, spaceID string) ([]VaultNote
 func (s *Store) GetVaultNote(ctx context.Context, id string) (*VaultNote, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT n.id,n.space_id,s.slug,s.name,n.current_revision,
 		n.metadata_json,n.created_at,n.updated_at,n.deleted_at,
-		u.id,u.username,u.display_name,u.user_type,u.avatar_path,
+		u.id,u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,u.avatar_path,
 		r.encrypted_payload,r.recipients_json
 		FROM vault_notes n
 		JOIN spaces s ON s.id = n.space_id

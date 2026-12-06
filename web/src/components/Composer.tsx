@@ -19,7 +19,7 @@ type Suggestion = { kind: 'mention' | 'command'; query: string; start: number; e
 interface Mentionable {
   username: string
   display_name: string
-  kind: 'human' | 'agent'
+  kind: 'human' | 'agent' | 'guest'
 }
 
 interface SlashCommand {

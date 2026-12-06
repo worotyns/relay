@@ -9,13 +9,14 @@ import (
 
 // CreateCommentInput describes a comment or one-level reply.
 type CreateCommentInput struct {
-	PostID        string
-	AuthorID      string
-	ParentID      *string
-	Content       string
-	AttachmentIDs []string
-	AgentDepth    int
-	MaxAgentDepth int
+	PostID         string
+	AuthorID       string
+	ParentID       *string
+	Content        string
+	AttachmentIDs  []string
+	IdempotencyKey string
+	AgentDepth     int
+	MaxAgentDepth  int
 }
 
 // CreateComment inserts a comment, attaches media and resolves mentions.
@@ -29,6 +30,17 @@ func (s *Store) CreateComment(ctx context.Context, in CreateCommentInput) (*Comm
 	}
 	if len(in.AttachmentIDs) > 10 {
 		return nil, invalid("at most 10 attachments are allowed")
+	}
+	if in.IdempotencyKey != "" {
+		var existingID string
+		err := s.db.QueryRowContext(ctx, `SELECT id FROM comments WHERE idempotency_key = ?`,
+			in.IdempotencyKey).Scan(&existingID)
+		if err == nil {
+			return s.GetComment(ctx, existingID, in.AuthorID)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
 	}
 	commentID := NewID()
 	err := s.Tx(ctx, func(tx *sql.Tx) error {
@@ -69,9 +81,13 @@ func (s *Store) CreateComment(ctx context.Context, in CreateCommentInput) (*Comm
 		}
 		now := Now()
 		if _, err := tx.ExecContext(ctx, `INSERT INTO comments
-			(id,post_id,author_id,parent_id,content,created_at,updated_at)
-			VALUES (?,?,?,?,?,?,?)`,
-			commentID, in.PostID, in.AuthorID, in.ParentID, in.Content, now, now); err != nil {
+			(id,post_id,author_id,parent_id,content,idempotency_key,created_at,updated_at)
+			VALUES (?,?,?,?,?,?,?,?)`,
+			commentID, in.PostID, in.AuthorID, in.ParentID, in.Content,
+			nullString(in.IdempotencyKey), now, now); err != nil {
+			if isUnique(err) && in.IdempotencyKey != "" {
+				return ErrConflict
+			}
 			return err
 		}
 		if err := attachMediaTx(ctx, tx, "comment_id", commentID, in.AuthorID, in.AttachmentIDs); err != nil {
@@ -90,7 +106,7 @@ func (s *Store) CreateComment(ctx context.Context, in CreateCommentInput) (*Comm
 // GetComment returns one hydrated comment.
 func (s *Store) GetComment(ctx context.Context, id, viewerID string) (*Comment, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT c.id,c.post_id,c.parent_id,c.author_id,
-		u.username,u.display_name,u.user_type,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at
+		u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at
 		FROM comments c JOIN users u ON u.id = c.author_id WHERE c.id = ?`, id)
 	c, err := scanComment(row)
 	if err != nil {
@@ -134,7 +150,7 @@ func scanComment(row chainScanner) (*Comment, error) {
 // ListComments returns a thread: top-level comments with one reply level.
 func (s *Store) ListComments(ctx context.Context, postID, viewerID string) ([]Comment, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT c.id,c.post_id,c.parent_id,c.author_id,
-		u.username,u.display_name,u.user_type,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at
+		u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at
 		FROM comments c JOIN users u ON u.id = c.author_id
 		WHERE c.post_id = ? ORDER BY c.created_at ASC, c.id ASC`, postID)
 	if err != nil {

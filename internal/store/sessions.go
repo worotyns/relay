@@ -75,21 +75,25 @@ func (s *Store) CreateSession(ctx context.Context, userID, tokenHash, expiresAt,
 // SessionByTokenHash resolves an unexpired session and its user.
 func (s *Store) SessionByTokenHash(ctx context.Context, hash string) (*Session, *User, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT s.id,s.user_id,s.expires_at,s.created_at,s.last_seen_at,
-		u.id,u.email,u.username,u.display_name,u.avatar_path,u.user_type,u.status,u.is_instance_admin,u.created_at
+		u.id,u.email,u.username,u.display_name,u.avatar_path,u.user_type,u.status,u.is_instance_admin,u.is_email_guest,u.created_at
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ? AND s.expires_at > ? AND u.status = 'active'`, hash, Now())
 	var sess Session
 	var u User
-	var admin int
+	var admin, guest int
 	if err := row.Scan(&sess.ID, &sess.UserID, &sess.ExpiresAt, &sess.CreatedAt, &sess.LastSeenAt,
 		&u.ID, &u.Email, &u.Username, &u.DisplayName, &u.AvatarPath, &u.UserType,
-		&u.Status, &admin, &u.CreatedAt); err != nil {
+		&u.Status, &admin, &guest, &u.CreatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil, ErrNotFound
 		}
 		return nil, nil, err
 	}
 	u.IsInstanceAdmin = admin == 1
+	u.IsEmailGuest = guest == 1
+	if u.IsEmailGuest {
+		u.UserType = "guest"
+	}
 	return &sess, &u, nil
 }
 

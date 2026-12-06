@@ -156,7 +156,7 @@ func (s *Store) MemberRole(ctx context.Context, spaceID, userID string) (string,
 
 // ListMembers returns members with public profiles.
 func (s *Store) ListMembers(ctx context.Context, spaceID string) ([]Member, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT u.id,u.username,u.display_name,u.user_type,
+	rows, err := s.db.QueryContext(ctx, `SELECT u.id,u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,
 		u.avatar_path,u.created_at,m.role,m.created_at
 		FROM space_members m JOIN users u ON u.id = m.user_id
 		WHERE m.space_id = ? ORDER BY m.role, u.username`, spaceID)

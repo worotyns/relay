@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"github.com/worotyns/relay/internal/database"
 	"github.com/worotyns/relay/internal/events"
 	"github.com/worotyns/relay/internal/jobs"
+	mailsvc "github.com/worotyns/relay/internal/mail"
 	"github.com/worotyns/relay/internal/mcp"
 	"github.com/worotyns/relay/internal/media"
 	"github.com/worotyns/relay/internal/notifications"
@@ -61,6 +63,9 @@ func main() {
 		case "create-admin":
 			must(cmdCreateAdmin(os.Args[2:]))
 			return
+		case "mail":
+			must(cmdMail(os.Args[2:]))
+			return
 		case "help", "--help", "-h":
 			usage()
 			return
@@ -79,6 +84,8 @@ Usage:
   relay doctor                 validate configuration and dependencies
   relay backup [--out DIR]     write a consistent SQLite backup
   relay create-admin --email E print a single-use login link
+  relay mail poll-once         poll the configured inbox once
+  relay mail test              check the inbound connection
 `)
 }
 
@@ -182,6 +189,9 @@ func runServer() error {
 	authSvc := auth.New(cfg, st, log, send)
 	pushSvc := push.New(cfg, st, log)
 	mcpHandler := mcp.NewHandler(cfg, st, authSvc, log)
+	mailWorker := mailsvc.New(mailsvc.Deps{
+		Config: cfg, Store: st, Events: ev, Media: med, Push: pushSvc, Log: log,
+	})
 
 	dist, err := fs.Sub(web.Dist, "dist")
 	if err != nil {
@@ -197,6 +207,7 @@ func runServer() error {
 		Media:   med,
 		Objects: objects,
 		Push:    pushSvc,
+		Mail:    mailWorker,
 		Dist:    dist,
 		Log:     log,
 		MCP:     mcpHandler,
@@ -209,6 +220,14 @@ func runServer() error {
 	go cleanup.Run(ctx)
 	agentWorker := agentruntime.New(cfg, st, ev, log)
 	go agentWorker.Run(ctx)
+	if cfg.Mail.Enabled {
+		go mailWorker.Run(ctx)
+		log.Info("mail worker started", "driver", cfg.Mail.Inbound.Driver,
+			"address", cfg.Mail.Address, "poll_seconds", cfg.Mail.Inbound.PollSeconds)
+	}
+	if cfg.Mail.Enabled && cfg.Mail.Outbound.Enabled && cfg.SMTP.Host != "" {
+		go mailWorker.RunOutbox(ctx)
+	}
 
 	httpSrv := &http.Server{
 		Addr:              fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port),
@@ -361,6 +380,56 @@ func cmdCreateAdmin(args []string) error {
 	}
 	fmt.Printf("%s/auth/verify?token=%s\n", strings.TrimRight(cfg.Server.BaseURL, "/"), token)
 	return nil
+}
+
+func cmdMail(args []string) error {
+	cfg := loadConfig()
+	sub := "help"
+	if len(args) > 0 {
+		sub = args[0]
+	}
+	if sub == "help" || sub == "--help" {
+		fmt.Println("usage: relay mail poll-once | test | quarantine")
+		return nil
+	}
+	db := openDB(cfg)
+	defer db.Close()
+	st := store.New(db)
+	objects, err := storage.New(cfg)
+	if err != nil {
+		return err
+	}
+	med := media.New(cfg, st, objects, nil)
+	ev := events.NewService(st, events.NewHub(), nil)
+	svc := mailsvc.New(mailsvc.Deps{Config: cfg, Store: st, Events: ev, Media: med})
+	ctx := context.Background()
+	switch sub {
+	case "poll-once":
+		res, err := svc.PollOnce(ctx)
+		if err != nil {
+			return err
+		}
+		raw, _ := json.MarshalIndent(res, "", "  ")
+		fmt.Println(string(raw))
+		return nil
+	case "test":
+		if err := svc.Test(ctx); err != nil {
+			return err
+		}
+		fmt.Println("mail inbound: ok")
+		return nil
+	case "quarantine":
+		items, err := st.ListMailQuarantine(ctx, 50)
+		if err != nil {
+			return err
+		}
+		for _, q := range items {
+			fmt.Printf("%s  %s  %s  %s\n", q.ID, q.Reason, q.FromEmail, q.Subject)
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown mail command %q (want poll-once, test or quarantine)", sub)
+	}
 }
 
 func cmdDoctor() int {

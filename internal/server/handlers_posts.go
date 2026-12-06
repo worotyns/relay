@@ -92,6 +92,9 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = s.events.Emit(r.Context(), "post.created", sp.ID, u.ID, post)
 	s.notifyMentions(r.Context(), u.ID, post.Mentions, sp, post.ID)
+	if s.mail != nil {
+		s.mail.NotifyPost(r.Context(), u, post, sp)
+	}
 	body, _ := json.Marshal(post)
 	if idemKey != "" {
 		_ = s.store.SaveIdempotent(r.Context(), idemKey, u.ID, r.Method, r.URL.Path, http.StatusCreated, string(body))
@@ -526,6 +529,9 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) {
 		"comment": comment,
 	})
 	s.notifyMentions(r.Context(), u.ID, comment.Mentions, sp, post.ID)
+	if s.mail != nil {
+		s.mail.NotifyComment(r.Context(), u, comment, post, sp)
+	}
 	if post.Author.ID != u.ID && post.Author.UserType == "human" && s.push != nil {
 		go s.push.Send(context.Background(), post.Author.ID, "New reply",
 			"Someone replied to your post in #"+sp.Slug, "/s/"+sp.Slug+"/p/"+post.ID) //nolint:contextcheck

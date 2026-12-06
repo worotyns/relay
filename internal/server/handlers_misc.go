@@ -54,6 +54,7 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 			"ok":       true,
 		},
 		"smtp":       map[string]any{"configured": s.cfg.SMTP.Host != "", "host": s.cfg.SMTP.Host},
+		"mail":       s.mailDiagnostics(r),
 		"openrouter": map[string]any{"configured": s.cfg.Agents.APIKey != "", "provider": s.cfg.Agents.Provider},
 		"workers": map[string]any{
 			"agent_concurrency":     s.cfg.Workers.AgentConcurrency,

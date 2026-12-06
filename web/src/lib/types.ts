@@ -1,4 +1,4 @@
-export type UserType = 'human' | 'agent'
+export type UserType = 'human' | 'agent' | 'guest'
 
 export interface User {
   id: string
@@ -238,6 +238,8 @@ export interface NotificationPrefs {
   mentions: boolean
   replies: boolean
   agent_responses: boolean
+  email?: boolean
+  watch?: boolean
   muted_spaces?: string[]
 }
 
@@ -302,4 +304,58 @@ export interface PostSecret {
 export interface MCPServerInfo {
   id: string
   name: string
+}
+
+export interface MailAccount {
+  id: string
+  kind: 'imap' | 'pop3'
+  host: string
+  port: number
+  username: string
+  mailbox: string
+  last_uidvalidity: number
+  last_uid: number
+  last_poll_at?: string | null
+  last_error?: string | null
+  created_at: string
+}
+
+export interface MailStats {
+  processed: number
+  failed: number
+  quarantined: number
+  outbox: number
+  outbox_sent: number
+  outbox_failed: number
+}
+
+export interface MailStatus {
+  enabled: boolean
+  address: string
+  contact: string
+  default_space: string
+  policy: 'open' | 'domain' | 'allowlist' | 'quarantine'
+  allowed_domains: string[]
+  require_dkim: boolean
+  max_message_bytes: number
+  inbound_driver: 'imap' | 'pop3'
+  host: string
+  port: number
+  username: string
+  mailbox: string
+  tls: boolean
+  poll_seconds: number
+  outbound_enabled: boolean
+  outbound_from: string
+  account?: MailAccount | null
+  stats?: MailStats | null
+}
+
+export interface MailQuarantineItem {
+  id: string
+  message_id: string
+  from_email: string
+  subject: string
+  reason: string
+  created_at: string
 }

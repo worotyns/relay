@@ -12,6 +12,7 @@ type User struct {
 	UserType        string  `json:"user_type"`
 	Status          string  `json:"status"`
 	IsInstanceAdmin bool    `json:"is_instance_admin"`
+	IsEmailGuest    bool    `json:"is_email_guest,omitempty"`
 	CreatedAt       string  `json:"created_at"`
 }
 

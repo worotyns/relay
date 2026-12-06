@@ -64,6 +64,43 @@ func TestEnvOverrides(t *testing.T) {
 	}
 }
 
+func TestMailEnvOverridesAndValidation(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("RELAY_DEV_MODE", "true")
+	t.Setenv("MAIL_ENABLED", "true")
+	t.Setenv("MAIL_ADDRESS", "Inbox@Example.com")
+	t.Setenv("MAIL_DEFAULT_SPACE", "general")
+	t.Setenv("MAIL_POLICY", "open")
+	t.Setenv("MAIL_ALLOWED_DOMAINS", "example.com, partner.test")
+	t.Setenv("IMAP_HOST", "imap.example.com")
+	t.Setenv("IMAP_PORT", "993")
+	t.Setenv("IMAP_USERNAME", "relay")
+	t.Setenv("IMAP_PASSWORD", "secret")
+	t.Setenv("IMAP_TLS", "true")
+	t.Setenv("MAIL_OUTBOUND_FROM", "relay@example.com")
+	t.Setenv("SMTP_HOST", "smtp.example.com")
+	t.Setenv("MAIL_MAX_MESSAGE_BYTES", "2048")
+	cfg, err := config.Load(filepath.Join(dir, "missing.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Mail.Enabled || cfg.Mail.Address != "inbox@example.com" {
+		t.Fatalf("mail env not applied: %+v", cfg.Mail)
+	}
+	if cfg.Mail.Inbound.Driver != "imap" || cfg.Mail.Inbound.Host != "imap.example.com" ||
+		cfg.Mail.Inbound.Port != 993 || cfg.Mail.Inbound.Username != "relay" {
+		t.Fatalf("imap env not applied: %+v", cfg.Mail.Inbound)
+	}
+	if cfg.Mail.Outbound.From != "relay@example.com" || cfg.Mail.MaxMessageBytes != 2048 {
+		t.Fatalf("outbound env not applied: %+v", cfg.Mail)
+	}
+	cfg.Mail.Enabled = true
+	cfg.Mail.Inbound.Password = ""
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("mail without a password must fail validation")
+	}
+}
+
 func TestMissingConfigFallsBackToDefaults(t *testing.T) {
 	dir := t.TempDir()
 	old, _ := os.Getwd()

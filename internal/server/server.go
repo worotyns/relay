@@ -22,6 +22,7 @@ import (
 	"github.com/worotyns/relay/internal/auth"
 	"github.com/worotyns/relay/internal/config"
 	"github.com/worotyns/relay/internal/events"
+	"github.com/worotyns/relay/internal/mail"
 	"github.com/worotyns/relay/internal/media"
 	"github.com/worotyns/relay/internal/store"
 )
@@ -46,6 +47,7 @@ type Server struct {
 	objects   ObjectStore
 	media     *media.Service
 	push      PushSender
+	mail      *mail.Service
 	dist      fs.FS
 	log       *slog.Logger
 	started   time.Time
@@ -70,6 +72,7 @@ type Deps struct {
 	Media   *media.Service
 	Objects ObjectStore
 	Push    PushSender
+	Mail    *mail.Service
 	Dist    fs.FS
 	Log     *slog.Logger
 	MCP     http.Handler
@@ -86,6 +89,7 @@ func New(d Deps) *Server {
 		media:     d.Media,
 		objects:   d.Objects,
 		push:      d.Push,
+		mail:      d.Mail,
 		dist:      d.Dist,
 		log:       d.Log,
 		started:   time.Now(),
@@ -222,10 +226,17 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/push/subscribe", s.handlePushUnsubscribe)
 	mux.HandleFunc("GET /api/v1/notifications/preferences", s.handleGetNotifyPrefs)
 	mux.HandleFunc("PATCH /api/v1/notifications/preferences", s.handleSetNotifyPrefs)
+	mux.HandleFunc("GET /api/v1/notifications/email", s.handleGetEmailPrefs)
+	mux.HandleFunc("PATCH /api/v1/notifications/email", s.handleSetEmailPrefs)
 
 	// Admin
 	mux.HandleFunc("GET /api/v1/admin/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /api/v1/admin/diagnostics/litestream", s.handleDiagnosticsLitestream)
+	mux.HandleFunc("GET /api/v1/admin/mail", s.handleMailStatus)
+	mux.HandleFunc("POST /api/v1/admin/mail/test", s.handleMailTest)
+	mux.HandleFunc("GET /api/v1/admin/mail/quarantine", s.handleMailQuarantine)
+	mux.HandleFunc("POST /api/v1/admin/mail/quarantine/{id}/retry", s.handleMailQuarantineRetry)
+	mux.HandleFunc("POST /api/v1/admin/mail/quarantine/{id}/discard", s.handleMailQuarantineDiscard)
 
 	// Static SPA
 	mux.HandleFunc("GET /", s.handleStatic)

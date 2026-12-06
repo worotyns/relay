@@ -75,17 +75,48 @@ func (s *Server) handleSetNotifyPrefs(w http.ResponseWriter, r *http.Request) {
 	if u == nil {
 		return
 	}
-	var in store.NotificationPrefs
+	var in struct {
+		Mentions       *bool     `json:"mentions"`
+		Replies        *bool     `json:"replies"`
+		AgentResponses *bool     `json:"agent_responses"`
+		Email          *bool     `json:"email"`
+		Watch          *bool     `json:"watch"`
+		MutedSpaces    *[]string `json:"muted_spaces"`
+	}
 	if err := decodeJSON(w, r, &in, 8<<10); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	raw, _ := json.Marshal(in)
-	if err := s.store.SetNotifyPrefs(r.Context(), u.ID, string(raw)); err != nil {
+	raw, err := s.store.NotifyPrefs(r.Context(), u.ID)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, in)
+	prefs := store.ReadNotificationPrefs(raw)
+	if in.Mentions != nil {
+		prefs.Mentions = *in.Mentions
+	}
+	if in.Replies != nil {
+		prefs.Replies = *in.Replies
+	}
+	if in.AgentResponses != nil {
+		prefs.AgentResponses = *in.AgentResponses
+	}
+	if in.Email != nil {
+		prefs.Email = *in.Email
+	}
+	if in.Watch != nil {
+		prefs.Watch = *in.Watch
+	}
+	if in.MutedSpaces != nil {
+		prefs.MutedSpaces = *in.MutedSpaces
+	}
+	encoded, _ := json.Marshal(prefs)
+	if err := s.store.SetNotifyPrefs(r.Context(), u.ID, string(encoded)); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, prefs)
 }
 
 func itoa64(n int64) string { return strconv.FormatInt(n, 10) }
