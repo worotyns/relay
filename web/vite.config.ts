@@ -36,8 +36,8 @@ export default defineConfig({
       injectRegister: false,
       includeAssets: ['icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'],
       manifest: {
-        name: 'Relay',
-        short_name: 'Relay',
+        name: 'relay.',
+        short_name: 'relay.',
         description: 'One stream. Many Spaces. Humans and agents.',
         start_url: '/',
         scope: '/',

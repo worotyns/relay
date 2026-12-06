@@ -1,4 +1,4 @@
-import { Link, useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
 import { ChevronDown } from 'lucide-react'
 import { useAuth } from '../app/AuthContext'
 import { useUI } from '../app/UIContext'
@@ -22,10 +22,6 @@ export function Header() {
   return (
     <header className="app-header">
       <div className="app-header-inner">
-        <Link to="/" className="wordmark" aria-label="Relay home">
-          relay<span className="wordmark-dot">.</span>
-        </Link>
-
         <button
           type="button"
           className="header-chip"
