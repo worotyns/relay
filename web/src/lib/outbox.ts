@@ -34,6 +34,7 @@ export function outboxToPost(item: OutboxPost, space: Post['space']): Post {
     reactions: [],
     comment_count: 0,
     mentions: [],
+    artifacts: [],
     created_at: new Date(item.createdAt).toISOString(),
     updated_at: new Date(item.createdAt).toISOString(),
     deleted_at: null,

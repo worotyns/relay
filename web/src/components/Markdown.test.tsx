@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { Markdown } from './Markdown'
+import type { ArtifactRef } from '../lib/types'
 
 describe('Markdown rendering', () => {
   it('highlights resolved mentions only and never renders raw HTML', () => {
@@ -19,6 +21,40 @@ describe('Markdown rendering', () => {
     const link = screen.getByRole('link', { name: 'site' })
     expect(link).toHaveAttribute('rel', 'noreferrer noopener')
     expect(link).toHaveAttribute('target', '_blank')
+  })
+})
+
+describe('artifact references', () => {
+  const refs: ArtifactRef[] = [
+    {
+      id: 'a1',
+      slug: 'content-creator',
+      title: 'Content Creator',
+      space_slug: 'general',
+    },
+  ]
+
+  it('renders explicit resolved references as chips and leaves unknown refs literal', () => {
+    render(
+      <MemoryRouter>
+        <Markdown artifacts={refs} spaceSlug="general">
+          {'Read $content-creator.md but $missing.md stays literal.'}
+        </Markdown>
+      </MemoryRouter>,
+    )
+    const link = screen.getByRole('link', { name: /Content Creator/ })
+    expect(link).toHaveAttribute('href', '/s/general/artifacts/content-creator')
+    expect(link).toHaveClass('artifact-ref')
+    expect(screen.getByText(/\$missing\.md/)).toBeTruthy()
+  })
+
+  it('does not rewrite refs inside code blocks', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <Markdown artifacts={refs} spaceSlug="general">{'```\n$content-creator.md\n```'}</Markdown>
+      </MemoryRouter>,
+    )
+    expect(container.querySelector('.artifact-ref')).toBeNull()
   })
 })
 

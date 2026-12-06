@@ -224,3 +224,63 @@ func TestToolsCallAsHuman(t *testing.T) {
 		t.Fatal("unknown tool was not marked as an error")
 	}
 }
+
+func TestArtifactToolsViaMCP(t *testing.T) {
+	st := newMCPStore(t)
+	h, user, token := newMCPHandler(t, st, []string{"artifacts:read"})
+	ctx := context.Background()
+	sp, err := st.SpaceBySlug(ctx, "general", user.ID)
+	if err != nil {
+		t.Fatalf("space: %v", err)
+	}
+	if _, err := st.CreateArtifact(ctx, store.CreateArtifactInput{
+		SpaceID: sp.ID, AuthorID: user.ID, Slug: "brief", Title: "Brief",
+		ContentMD: "MCP artifact markdown",
+	}); err != nil {
+		t.Fatalf("artifact: %v", err)
+	}
+
+	rec, env := doRPC(t, h, token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	if rec.Code != http.StatusOK || env.Error != nil {
+		t.Fatalf("tools/list failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var listed struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(env.Result, &listed); err != nil {
+		t.Fatalf("result: %v", err)
+	}
+	names := map[string]bool{}
+	for _, tool := range listed.Tools {
+		names[tool.Name] = true
+	}
+	if !names["relay.artifacts.list"] || !names["relay.artifacts.get"] {
+		t.Fatalf("artifact tools missing: %v", names)
+	}
+
+	params, _ := json.Marshal(map[string]any{
+		"name": "relay.artifacts.get",
+		"arguments": map[string]any{
+			"space_slug": "general", "slug": "brief.md",
+		},
+	})
+	body := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":` + string(params) + `}`
+	rec, env = doRPC(t, h, token, body)
+	if rec.Code != http.StatusOK || env.Error != nil {
+		t.Fatalf("tools/call failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var result struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+		IsError bool `json:"isError"`
+	}
+	if err := json.Unmarshal(env.Result, &result); err != nil {
+		t.Fatalf("result: %v", err)
+	}
+	if result.IsError || len(result.Content) == 0 || !strings.Contains(result.Content[0].Text, "MCP artifact markdown") {
+		t.Fatalf("artifact content missing: %+v", result)
+	}
+}

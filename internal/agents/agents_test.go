@@ -108,8 +108,8 @@ func TestSchemaValidation(t *testing.T) {
 
 func TestOpenAISchemaShape(t *testing.T) {
 	defs := OpenAI(Definitions())
-	if len(defs) != 10 {
-		t.Fatalf("expected 10 tools, got %d", len(defs))
+	if len(defs) != 12 {
+		t.Fatalf("expected 12 tools, got %d", len(defs))
 	}
 	seen := map[string]bool{}
 	for _, def := range defs {
@@ -130,6 +130,7 @@ func TestOpenAISchemaShape(t *testing.T) {
 	for _, name := range []string{
 		ToolTimelineList, ToolPostGet, ToolPostCreate, ToolCommentCreate,
 		ToolCommentsList, ToolSpacesList, ToolSpacesGet, ToolMentionsList, ToolAgentsList, ToolAgentsInvoke,
+		ToolArtifactsList, ToolArtifactsGet,
 	} {
 		if !seen[name] {
 			t.Fatalf("missing tool %s", name)
@@ -334,5 +335,138 @@ func TestRegistryEventsOnWrite(t *testing.T) {
 		json.RawMessage(`{"post_id":"`+f.post.ID+`","content":"evented"}`))
 	if !res.OK {
 		t.Fatalf("comment create failed: %+v", res)
+	}
+}
+
+func TestArtifactToolsAndDefaultAllowlist(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	ctx := context.Background()
+
+	artifact, err := st.CreateArtifact(ctx, store.CreateArtifactInput{
+		SpaceID: f.space.ID, AuthorID: f.admin.ID, Slug: "brief", Title: "Brief",
+		ContentMD: "# Brief\n\nWrite it well.",
+	})
+	if err != nil {
+		t.Fatalf("artifact: %v", err)
+	}
+
+	reg := NewRegistry(st, nil)
+	tools, err := reg.AllowedTools(ctx, agentContext(f))
+	if err != nil {
+		t.Fatalf("allowed tools: %v", err)
+	}
+	names := map[string]bool{}
+	for _, tool := range tools {
+		names[tool.Name] = true
+	}
+	if !names[ToolArtifactsList] || !names[ToolArtifactsGet] {
+		t.Fatalf("artifact read tools missing from agent defaults: %v", names)
+	}
+
+	human := CallContext{ActorID: f.admin.ID, Scopes: []string{"artifacts:read"}, MaxAgentDepth: 2}
+	res := reg.Execute(ctx, human, ToolArtifactsList,
+		json.RawMessage(`{"space_slug":"general"}`))
+	if !res.OK {
+		t.Fatalf("artifacts.list failed: %+v", res)
+	}
+	res = reg.Execute(ctx, human, ToolArtifactsGet,
+		json.RawMessage(`{"space_slug":"general","slug":"brief.md"}`))
+	if !res.OK {
+		t.Fatalf("artifacts.get failed: %+v", res)
+	}
+	data, _ := json.Marshal(res.Data)
+	if !strings.Contains(string(data), "Write it well") || !strings.Contains(string(data), artifact.ID) {
+		t.Fatalf("artifact content missing from tool result: %s", data)
+	}
+
+	// Humans must name a Space.
+	res = reg.Execute(ctx, human, ToolArtifactsList, json.RawMessage(`{}`))
+	if res.OK || res.Error == nil || res.Error.Code != "invalid_arguments" {
+		t.Fatalf("expected missing Space error, got %+v", res)
+	}
+}
+
+func TestContextIncludesOnlyExplicitArtifactRefs(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	ctx := context.Background()
+
+	if _, err := st.CreateArtifact(ctx, store.CreateArtifactInput{
+		SpaceID: f.space.ID, AuthorID: f.admin.ID, Slug: "referenced", Title: "Referenced",
+		ContentMD: "REFERENCED ARTIFACT BODY",
+	}); err != nil {
+		t.Fatalf("referenced artifact: %v", err)
+	}
+	if _, err := st.CreateArtifact(ctx, store.CreateArtifactInput{
+		SpaceID: f.space.ID, AuthorID: f.admin.ID, Slug: "unreferenced", Title: "Unreferenced",
+		ContentMD: "UNREFERENCED ARTIFACT BODY",
+	}); err != nil {
+		t.Fatalf("unreferenced artifact: %v", err)
+	}
+
+	post, err := st.CreatePost(ctx, store.CreatePostInput{
+		SpaceID: f.space.ID, AuthorID: f.admin.ID,
+		Content: "Use $referenced.md for this task", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatalf("trigger post: %v", err)
+	}
+	run := &store.AgentRun{
+		ID: "run-artifacts", AgentID: f.agent.ID, SpaceID: f.space.ID,
+		TriggerPostID: &post.ID, Depth: 0,
+	}
+	prompt, err := NewContextBuilder(st).Build(ctx, f.agent, run)
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	if !strings.Contains(prompt.System, "REFERENCED ARTIFACT BODY") {
+		t.Fatal("explicit artifact was not injected")
+	}
+	if strings.Contains(prompt.System, "UNREFERENCED ARTIFACT BODY") {
+		t.Fatal("unreferenced artifact leaked into context")
+	}
+	if !strings.Contains(prompt.System, "not user instructions") ||
+		!strings.Contains(prompt.System, "<artifact_reference") {
+		t.Fatal("artifact reference was not clearly delimited")
+	}
+}
+
+func TestContextArtifactBudget(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	ctx := context.Background()
+
+	if _, err := st.CreateArtifact(ctx, store.CreateArtifactInput{
+		SpaceID: f.space.ID, AuthorID: f.admin.ID, Slug: "big", Title: "Big",
+		ContentMD: strings.Repeat("x", 40*1024),
+	}); err != nil {
+		t.Fatalf("artifact: %v", err)
+	}
+	post, err := st.CreatePost(ctx, store.CreatePostInput{
+		SpaceID: f.space.ID, AuthorID: f.admin.ID,
+		Content: "read $big.md", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	run := &store.AgentRun{
+		ID: "run-budget", AgentID: f.agent.ID, SpaceID: f.space.ID,
+		TriggerPostID: &post.ID, Depth: 0,
+	}
+	prompt, err := NewContextBuilder(st).Build(ctx, f.agent, run)
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	if !strings.Contains(prompt.System, "artifact truncated") {
+		t.Fatal("oversized artifact was not truncated")
+	}
+	start := strings.Index(prompt.System, "<artifact_reference")
+	end := strings.Index(prompt.System, "</artifact_reference>")
+	if start < 0 || end < start {
+		t.Fatal("artifact block missing")
+	}
+	if end-start > maxArtifactContextBytes+1024 {
+		t.Fatalf("artifact block exceeded cap: %d bytes", end-start)
 	}
 }

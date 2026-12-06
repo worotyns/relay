@@ -43,13 +43,13 @@ func (s *Store) CreateVaultAttachment(ctx context.Context, uploadedBy, noteID st
 // GetAttachment returns one attachment by ID.
 func (s *Store) GetAttachment(ctx context.Context, id string) (*Attachment, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT id,uploaded_by,post_id,comment_id,vault_note_id,
-		storage_key,filename,mime_type,size_bytes,metadata_json,encrypted,created_at
+		artifact_id,storage_key,filename,mime_type,size_bytes,metadata_json,encrypted,created_at
 		FROM attachments WHERE id = ?`, id)
 	var a Attachment
-	var post, comment, note sql.NullString
+	var post, comment, note, artifact sql.NullString
 	var enabled int
 	var metadata string
-	if err := row.Scan(&a.ID, &a.UploadedBy, &post, &comment, &note, &a.StorageKey,
+	if err := row.Scan(&a.ID, &a.UploadedBy, &post, &comment, &note, &artifact, &a.StorageKey,
 		&a.Filename, &a.MimeType, &a.SizeBytes, &metadata, &enabled, &a.CreatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -64,6 +64,9 @@ func (s *Store) GetAttachment(ctx context.Context, id string) (*Attachment, erro
 	}
 	if note.Valid {
 		a.VaultNoteID = &note.String
+	}
+	if artifact.Valid {
+		a.ArtifactID = &artifact.String
 	}
 	a.Encrypted = enabled == 1
 	a.Metadata = []byte(metadata)
@@ -81,7 +84,7 @@ func attachmentURL(a *Attachment) string {
 // queryAttachments loads attachments for a set of post/comment ids.
 func (s *Store) queryAttachments(ctx context.Context, where string, args []any) (map[string][]Attachment, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id,uploaded_by,post_id,comment_id,vault_note_id,
-		storage_key,filename,mime_type,size_bytes,metadata_json,encrypted,created_at
+		artifact_id,storage_key,filename,mime_type,size_bytes,metadata_json,encrypted,created_at
 		FROM attachments WHERE `+where+` ORDER BY created_at ASC`, args...)
 	if err != nil {
 		return nil, err
@@ -90,10 +93,10 @@ func (s *Store) queryAttachments(ctx context.Context, where string, args []any) 
 	out := map[string][]Attachment{}
 	for rows.Next() {
 		var a Attachment
-		var post, comment, note sql.NullString
+		var post, comment, note, artifact sql.NullString
 		var enabled int
 		var metadata string
-		if err := rows.Scan(&a.ID, &a.UploadedBy, &post, &comment, &note, &a.StorageKey,
+		if err := rows.Scan(&a.ID, &a.UploadedBy, &post, &comment, &note, &artifact, &a.StorageKey,
 			&a.Filename, &a.MimeType, &a.SizeBytes, &metadata, &enabled, &a.CreatedAt); err != nil {
 			return nil, err
 		}
@@ -106,6 +109,9 @@ func (s *Store) queryAttachments(ctx context.Context, where string, args []any) 
 		if note.Valid {
 			a.VaultNoteID = &note.String
 		}
+		if artifact.Valid {
+			a.ArtifactID = &artifact.String
+		}
 		a.Encrypted = enabled == 1
 		a.Metadata = []byte(metadata)
 		a.URL = attachmentURL(&a)
@@ -116,6 +122,8 @@ func (s *Store) queryAttachments(ctx context.Context, where string, args []any) 
 			key = comment.String
 		} else if note.Valid {
 			key = note.String
+		} else if artifact.Valid {
+			key = artifact.String
 		}
 		if key != "" {
 			out[key] = append(out[key], a)
@@ -154,6 +162,7 @@ func (s *Store) ListOrphanAttachments(ctx context.Context, olderThan time.Durati
 	cutoff := FormatTime(time.Now().Add(-olderThan))
 	rows, err := s.db.QueryContext(ctx, `SELECT id,storage_key FROM attachments
 		WHERE post_id IS NULL AND comment_id IS NULL AND vault_note_id IS NULL
+		AND artifact_id IS NULL
 		AND created_at < ? LIMIT 200`, cutoff)
 	if err != nil {
 		return nil, err

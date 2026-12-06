@@ -1075,3 +1075,229 @@ func TestAgentMCPSelectionAPI(t *testing.T) {
 		t.Fatalf("unknown mcp server: got %d %s", resp.StatusCode, body)
 	}
 }
+
+func TestArtifactAPIRevisionBacklinksAndPermissions(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	bob := h.user("bob@example.com")
+
+	resp, body := bob.do(http.MethodPost, "/api/v1/spaces/general/artifacts", map[string]any{
+		"slug": "guide", "title": "Guide", "description": "How to", "content_md": "v1",
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-member create: got %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/spaces/general/artifacts", map[string]any{
+		"slug": "guide", "title": "Guide", "description": "How to", "content_md": "v1",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	artifact := decode[struct {
+		ID              string `json:"id"`
+		Slug            string `json:"slug"`
+		CurrentRevision int    `json:"current_revision"`
+		ContentMD       string `json:"content_md"`
+	}](t, body)
+	if artifact.CurrentRevision != 1 || artifact.Slug != "guide" || artifact.ContentMD != "v1" {
+		t.Fatalf("unexpected artifact: %s", body)
+	}
+
+	// Any authenticated user may read.
+	resp, body = bob.do(http.MethodGet, "/api/v1/artifacts/"+artifact.ID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("read: %d %s", resp.StatusCode, body)
+	}
+	resp, body = bob.do(http.MethodGet, "/api/v1/spaces/general/artifacts", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list: %d %s", resp.StatusCode, body)
+	}
+	list := decode[struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}](t, body)
+	if len(list.Items) != 1 || list.Items[0].ID != artifact.ID {
+		t.Fatalf("unexpected list: %s", body)
+	}
+
+	// Non-members cannot update.
+	resp, body = bob.do(http.MethodPut, "/api/v1/artifacts/"+artifact.ID, map[string]any{
+		"title": "Hacked", "content_md": "nope", "base_revision": 1,
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-member update: got %d %s", resp.StatusCode, body)
+	}
+
+	// Stale revisions conflict.
+	resp, body = alice.do(http.MethodPut, "/api/v1/artifacts/"+artifact.ID, map[string]any{
+		"title": "Guide v2", "description": "How to", "content_md": "v2", "base_revision": 99,
+	})
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("stale update: got %d %s", resp.StatusCode, body)
+	}
+	resp, body = alice.do(http.MethodPut, "/api/v1/artifacts/"+artifact.ID, map[string]any{
+		"title": "Guide v2", "description": "How to", "content_md": "v2", "base_revision": 1,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("update: %d %s", resp.StatusCode, body)
+	}
+	updated := decode[struct {
+		CurrentRevision int `json:"current_revision"`
+	}](t, body)
+	if updated.CurrentRevision != 2 {
+		t.Fatalf("expected revision 2, got %d", updated.CurrentRevision)
+	}
+
+	resp, body = alice.do(http.MethodGet, "/api/v1/artifacts/"+artifact.ID+"/revisions", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("revisions: %d %s", resp.StatusCode, body)
+	}
+	revisions := decode[struct {
+		Items []struct {
+			Revision int `json:"revision"`
+		} `json:"items"`
+	}](t, body)
+	if len(revisions.Items) != 2 || revisions.Items[0].Revision != 2 {
+		t.Fatalf("unexpected revisions: %s", body)
+	}
+
+	// A post reference is hydrated and produces a backlink.
+	resp, body = alice.do(http.MethodPost, "/api/v1/spaces/general/posts", map[string]any{
+		"content": "read $guide.md please",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	}
+	post := decode[struct {
+		ID        string `json:"id"`
+		Artifacts []struct {
+			ID    string `json:"id"`
+			Slug  string `json:"slug"`
+			Title string `json:"title"`
+		} `json:"artifacts"`
+	}](t, body)
+	if len(post.Artifacts) != 1 || post.Artifacts[0].ID != artifact.ID {
+		t.Fatalf("post artifact metadata missing: %s", body)
+	}
+	resp, body = alice.do(http.MethodGet, "/api/v1/artifacts/"+artifact.ID+"/backlinks", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("backlinks: %d %s", resp.StatusCode, body)
+	}
+	backlinks := decode[struct {
+		Items []struct {
+			SourceType string `json:"source_type"`
+			SourceID   string `json:"source_id"`
+			PostID     string `json:"post_id"`
+		} `json:"items"`
+	}](t, body)
+	if len(backlinks.Items) != 1 || backlinks.Items[0].SourceType != "post" ||
+		backlinks.Items[0].PostID != post.ID {
+		t.Fatalf("unexpected backlinks: %s", body)
+	}
+
+	// Only the author or Space admin may delete.
+	resp, body = bob.do(http.MethodDelete, "/api/v1/artifacts/"+artifact.ID, nil)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-member delete: got %d %s", resp.StatusCode, body)
+	}
+	resp, body = alice.do(http.MethodDelete, "/api/v1/artifacts/"+artifact.ID, nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", resp.StatusCode, body)
+	}
+	resp, _ = alice.do(http.MethodGet, "/api/v1/artifacts/"+artifact.ID, nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("deleted artifact read: got %d", resp.StatusCode)
+	}
+}
+
+func TestArtifactAttachmentAPI(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	aliceID := aliceUserID(t, h, alice)
+
+	resp, body := alice.do(http.MethodPost, "/api/v1/spaces/general/artifacts", map[string]any{
+		"slug": "attachments", "title": "Attachments", "content_md": "body",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	artifact := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+
+	att, err := h.store.CreateAttachment(context.Background(), aliceID, "media/artifact.txt", "artifact.txt", "text/plain", 4, "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body = alice.do(http.MethodPost, "/api/v1/artifacts/"+artifact.ID+"/attachments", map[string]any{
+		"attachment_ids": []string{att.ID},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("attach: %d %s", resp.StatusCode, body)
+	}
+	withAttachment := decode[struct {
+		Attachments []struct {
+			ID string `json:"id"`
+		} `json:"attachments"`
+	}](t, body)
+	if len(withAttachment.Attachments) != 1 || withAttachment.Attachments[0].ID != att.ID {
+		t.Fatalf("attachment missing: %s", body)
+	}
+
+	resp, body = alice.do(http.MethodDelete,
+		"/api/v1/artifacts/"+artifact.ID+"/attachments/"+att.ID, nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("detach: %d %s", resp.StatusCode, body)
+	}
+	resp, body = alice.do(http.MethodGet, "/api/v1/artifacts/"+artifact.ID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("get: %d %s", resp.StatusCode, body)
+	}
+	after := decode[struct {
+		Attachments []struct {
+			ID string `json:"id"`
+		} `json:"attachments"`
+	}](t, body)
+	if len(after.Attachments) != 0 {
+		t.Fatalf("attachment was not removed: %s", body)
+	}
+}
+
+func TestArtifactTokenScopesAreAccepted(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	makeToken := func(scopes []string) string {
+		resp, body := alice.do(http.MethodPost, "/api/v1/tokens", map[string]any{
+			"name": "artifacts", "scopes": scopes, "expires_days": 1,
+		})
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("create token: %d %s", resp.StatusCode, body)
+		}
+		return decode[struct {
+			Token string `json:"token"`
+		}](t, body).Token
+	}
+	createArtifact := func(token, slug string) int {
+		req, _ := http.NewRequest(http.MethodPost, h.url+"/api/v1/spaces/general/artifacts",
+			strings.NewReader(`{"slug":"`+slug+`","title":"Token","content_md":"body"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	readToken := makeToken([]string{"artifacts:read"})
+	if got := createArtifact(readToken, "read-only"); got != http.StatusForbidden {
+		t.Fatalf("artifacts:read should not write, got %d", got)
+	}
+	writeToken := makeToken([]string{"artifacts:write"})
+	if got := createArtifact(writeToken, "writer"); got != http.StatusCreated {
+		t.Fatalf("artifacts:write should create, got %d", got)
+	}
+}

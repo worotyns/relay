@@ -89,7 +89,13 @@ export function CommentItem({ comment, postId, parent, depth = 0, spaceSlug, onR
         <div className="comment-body text-faint italic">[deleted]</div>
       ) : (
         <div className="comment-body">
-          <Markdown usernames={comment.mentions?.map((m) => m.username)}>{comment.content}</Markdown>
+          <Markdown
+            usernames={comment.mentions?.map((m) => m.username)}
+            artifacts={comment.artifacts}
+            spaceSlug={spaceSlug}
+          >
+            {comment.content}
+          </Markdown>
         </div>
       )}
       {!deleted && (

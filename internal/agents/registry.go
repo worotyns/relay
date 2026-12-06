@@ -86,6 +86,10 @@ func (r *Registry) Execute(ctx context.Context, cc CallContext, name string, raw
 		return r.agentsList(ctx, cc)
 	case ToolAgentsInvoke:
 		return r.agentsInvoke(ctx, cc, args)
+	case ToolArtifactsList:
+		return r.artifactsList(ctx, cc, args)
+	case ToolArtifactsGet:
+		return r.artifactsGet(ctx, cc, args)
 	default:
 		return failResult("unknown_tool", "Unknown tool.")
 	}

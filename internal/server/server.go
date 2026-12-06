@@ -156,6 +156,17 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/spaces/{slug}/agents", s.handleListSpaceAgents)
 	mux.HandleFunc("POST /api/v1/spaces/{slug}/agents", s.handleSetSpaceAgent)
 
+	// Artifacts
+	mux.HandleFunc("GET /api/v1/spaces/{slug}/artifacts", s.handleListArtifacts)
+	mux.HandleFunc("POST /api/v1/spaces/{slug}/artifacts", s.handleCreateArtifact)
+	mux.HandleFunc("GET /api/v1/artifacts/{id}", s.handleGetArtifact)
+	mux.HandleFunc("PUT /api/v1/artifacts/{id}", s.handleUpdateArtifact)
+	mux.HandleFunc("DELETE /api/v1/artifacts/{id}", s.handleDeleteArtifact)
+	mux.HandleFunc("GET /api/v1/artifacts/{id}/revisions", s.handleArtifactRevisions)
+	mux.HandleFunc("GET /api/v1/artifacts/{id}/backlinks", s.handleArtifactBacklinks)
+	mux.HandleFunc("POST /api/v1/artifacts/{id}/attachments", s.handleAttachArtifactMedia)
+	mux.HandleFunc("DELETE /api/v1/artifacts/{id}/attachments/{attachment_id}", s.handleDetachArtifactMedia)
+
 	// Timeline
 	mux.HandleFunc("GET /api/v1/all/posts", s.handleAllPosts)
 	mux.HandleFunc("GET /api/v1/spaces/{slug}/pinned", s.handlePinnedPosts)
