@@ -9,16 +9,18 @@ import (
 )
 
 var allowedTokenScopes = map[string]bool{
-	"posts:read":      true,
-	"posts:write":     true,
-	"comments:read":   true,
-	"comments:write":  true,
-	"spaces:read":     true,
-	"agents:invoke":   true,
-	"vault:metadata":  true,
-	"media:write":     true,
-	"artifacts:read":  true,
-	"artifacts:write": true,
+	"posts:read":        true,
+	"posts:write":       true,
+	"comments:read":     true,
+	"comments:write":    true,
+	"spaces:read":       true,
+	"agents:invoke":     true,
+	"vault:metadata":    true,
+	"media:write":       true,
+	"artifacts:read":    true,
+	"artifacts:write":   true,
+	"collections:read":  true,
+	"collections:write": true,
 }
 
 func (s *Server) handleListTokens(w http.ResponseWriter, r *http.Request) {

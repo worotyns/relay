@@ -166,6 +166,17 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/artifacts/{id}/backlinks", s.handleArtifactBacklinks)
 	mux.HandleFunc("POST /api/v1/artifacts/{id}/attachments", s.handleAttachArtifactMedia)
 	mux.HandleFunc("DELETE /api/v1/artifacts/{id}/attachments/{attachment_id}", s.handleDetachArtifactMedia)
+	// Collections
+	mux.HandleFunc("GET /api/v1/spaces/{slug}/collections", s.handleListCollections)
+	mux.HandleFunc("POST /api/v1/spaces/{slug}/collections", s.handleCreateCollection)
+	mux.HandleFunc("GET /api/v1/spaces/{slug}/collections/{collection}", s.handleGetCollection)
+	mux.HandleFunc("PATCH /api/v1/spaces/{slug}/collections/{collection}", s.handleUpdateCollection)
+	mux.HandleFunc("DELETE /api/v1/spaces/{slug}/collections/{collection}", s.handleDeleteCollection)
+	mux.HandleFunc("GET /api/v1/spaces/{slug}/collections/{collection}/items", s.handleListCollectionItems)
+	mux.HandleFunc("POST /api/v1/spaces/{slug}/collections/{collection}/items", s.handleAddCollectionItem)
+	mux.HandleFunc("POST /api/v1/spaces/{slug}/collections/{collection}/query", s.handleQueryCollection)
+	mux.HandleFunc("PATCH /api/v1/collections/items/{id}", s.handleUpdateCollectionItem)
+	mux.HandleFunc("DELETE /api/v1/collections/items/{id}", s.handleDeleteCollectionItem)
 
 	// Timeline
 	mux.HandleFunc("GET /api/v1/all/posts", s.handleAllPosts)
@@ -522,6 +533,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusForbidden, "forbidden", "You do not have permission to do that.")
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, r, http.StatusConflict, "conflict", "The resource changed; reload and try again.")
+	case errors.Is(err, store.ErrTooMany):
+		writeError(w, r, http.StatusUnprocessableEntity, "too_many", err.Error())
 	case errors.Is(err, store.ErrInvalid):
 		writeError(w, r, http.StatusBadRequest, "validation_failed", err.Error())
 	case errors.Is(err, media.ErrUnsupported):

@@ -2571,4 +2571,167 @@ hr {
   .artifact-preview-body {
     min-height: 220px;
   }
+
+}
+
+/* ---------- collections ---------- */
+
+.coll-list {
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}
+
+.coll-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  color: inherit;
+}
+
+.coll-row:hover {
+  background: var(--bg-elev);
+  text-decoration: none;
+}
+
+.coll-row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.coll-row-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.coll-row-title .text-faint {
+  font-size: 10px;
+}
+
+.coll-row-desc {
+  margin-top: 1px;
+  font-size: 10.5px;
+  color: var(--fg-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coll-row-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--fg-muted);
+}
+
+.coll-subline {
+  padding-top: 2px;
+  font-size: 10.5px;
+  color: var(--fg-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coll-schema-block {
+  margin: 8px 0;
+  border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+.coll-schema-block summary {
+  padding: 5px 0;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--fg-faint);
+  cursor: pointer;
+}
+
+.coll-schema {
+  max-height: 240px;
+  margin: 0 0 6px;
+  overflow: auto;
+  white-space: pre;
+}
+
+.coll-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+.coll-controls select,
+.coll-controls input {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--fg);
+  padding: 3px 6px;
+  font-size: 10.5px;
+  outline: none;
+}
+
+.coll-controls input {
+  width: 150px;
+}
+
+.coll-controls select:focus,
+.coll-controls input:focus {
+  border-color: var(--purple);
+}
+
+.coll-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin-bottom: 12px;
+}
+
+.coll-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.coll-table th {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--fg-faint);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.07em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.coll-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  vertical-align: top;
+}
+
+.coll-table tbody tr:hover {
+  background: color-mix(in srgb, var(--bg-elev) 60%, transparent);
+}
+
+.coll-cell {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coll-schema-input {
+  font-size: 11px;
+  line-height: 1.45;
+  tab-size: 2;
 }

@@ -1,4 +1,12 @@
-import type { ApiErrorBody } from './types'
+import type {
+  ApiErrorBody,
+  Collection,
+  CollectionItem,
+  CollectionItemsPage,
+  CollectionQueryRequest,
+  CollectionQueryResult,
+  JsonSchema,
+} from './types'
 
 const BASE = '/api/v1'
 
@@ -154,6 +162,70 @@ export const api = {
       throw new ApiError(res.status, 'request_failed', `Request failed (${res.status})`)
     }
     return res
+  },
+}
+
+export interface CollectionInput {
+  slug?: string
+  name?: string
+  description?: string
+  schema?: JsonSchema
+}
+
+export const collectionsApi = {
+  list(spaceSlug: string, signal?: AbortSignal) {
+    return api.get<{ items: Collection[] }>(
+      `/spaces/${encodeURIComponent(spaceSlug)}/collections`,
+      signal,
+    )
+  },
+  create(spaceSlug: string, input: CollectionInput & { slug: string; name: string; schema: JsonSchema }) {
+    return api.post<Collection>(`/spaces/${encodeURIComponent(spaceSlug)}/collections`, input)
+  },
+  get(spaceSlug: string, collection: string, signal?: AbortSignal) {
+    return api.get<Collection>(
+      `/spaces/${encodeURIComponent(spaceSlug)}/collections/${encodeURIComponent(collection)}`,
+      signal,
+    )
+  },
+  update(spaceSlug: string, collection: string, input: CollectionInput) {
+    return api.patch<Collection>(
+      `/spaces/${encodeURIComponent(spaceSlug)}/collections/${encodeURIComponent(collection)}`,
+      input,
+    )
+  },
+  remove(spaceSlug: string, collection: string) {
+    return api.del(`/spaces/${encodeURIComponent(spaceSlug)}/collections/${encodeURIComponent(collection)}`)
+  },
+  items(spaceSlug: string, collection: string, limit = 50, offset = 0, signal?: AbortSignal) {
+    const search = new URLSearchParams({ limit: String(limit), offset: String(offset) })
+    return api.get<CollectionItemsPage>(
+      `/spaces/${encodeURIComponent(spaceSlug)}/collections/${encodeURIComponent(collection)}/items?${search.toString()}`,
+      signal,
+    )
+  },
+  addItem(
+    spaceSlug: string,
+    collection: string,
+    item: Record<string, unknown>,
+    postId?: string,
+  ) {
+    return api.post<CollectionItem>(
+      `/spaces/${encodeURIComponent(spaceSlug)}/collections/${encodeURIComponent(collection)}/items`,
+      { item, post_id: postId },
+    )
+  },
+  updateItem(id: string, item: Record<string, unknown>) {
+    return api.patch<CollectionItem>(`/collections/items/${encodeURIComponent(id)}`, { item })
+  },
+  deleteItem(id: string) {
+    return api.del(`/collections/items/${encodeURIComponent(id)}`)
+  },
+  query(spaceSlug: string, collection: string, body: CollectionQueryRequest, signal?: AbortSignal) {
+    return request<CollectionQueryResult>(
+      `/spaces/${encodeURIComponent(spaceSlug)}/collections/${encodeURIComponent(collection)}/query`,
+      { method: 'POST', body, signal },
+    )
   },
 }
 

@@ -168,8 +168,8 @@ func (h *mcpHandler) dispatch(ctx context.Context, cc agents.CallContext, req rp
 				"name":    serverName,
 				"version": serverVersion,
 			},
-			"instructions": "Relay tools expose the timeline, Spaces, posts, comments and agents. " +
-				"Vault content is never available.",
+			"instructions": "Relay tools expose the timeline, Spaces, posts, comments, agents and " +
+				"schema-backed collections. Vault content is never available.",
 		}, nil
 	case "notifications/initialized", "initialized":
 		return map[string]any{}, nil

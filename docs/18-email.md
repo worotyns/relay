@@ -78,6 +78,28 @@ The plus suffix is validated against `spaces.slug` and the sender's write access
 - Bounces: mark the outbox failed; optionally disable a user's email notifications after
   repeated hard bounces (later).
 
+## Manual send (`/mail`)
+
+A user can send an email from Relay without leaving the stream.
+
+- `/mail` in the composer (or the command palette) opens a compact modal:
+  `To`, `Cc`, `Bcc`, `Subject`, `Body`. Attachments are a later extension.
+- Sending from a post/thread attaches the email to that thread; a standalone send
+  creates a post in the current Space.
+- The resulting stream item is an **email card** (not raw Markdown): a compact table with
+  `To`, `Cc`, `Subject`, `Status` (queued/sent/failed), `Message-ID`, and a collapsible
+  body. The body is visible to the Space like any post; this is not a private mail client.
+- `From` is Relay's configured sender (display name + `relay@domain`), `Reply-To` is the
+  sending user's verified email. Outbound `Message-ID`/`References` are stored so replies
+  route back to the same post/thread. The sender must be a Space writer.
+- `POST /api/v1/mail/send` `{ space_slug, post_id?, to, cc?, bcc?, subject, body }`
+  creates the card and a durable `mail_outbox` row. Rate-limit per user and validate
+  recipients; manual send can be disabled or restricted in config.
+- Config: `mail.outbound.manual_send: true|false` (default false), optional recipient
+  allowlist/domain policy, body size limit.
+- This is intentionally a small form, not an email client: no inbox UI, no arbitrary
+  HTML, no permanent copies of external mail beyond the stream card and thread mapping.
+
 ## Data model
 
 ```

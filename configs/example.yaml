@@ -48,12 +48,12 @@ agents:
   # Outbound MCP servers available to selected agents. URLs and secrets are
   # instance-operator configuration; agents can only pick from this list.
   mcp_servers:
-    # - id: search
-    #   name: Search
-    #   url: "https://search-mcp.example.com/mcp"
-    #   headers:
-    #     Authorization: "Bearer ${SEARCH_MCP_TOKEN}"
-    #   timeout_seconds: 30
+    - id: exa_search
+      name: exa search
+      url: "https://mcp.exa.ai/mcp"
+      headers:
+        x-api-key: "${EXA_API_KEY}"
+      timeout_seconds: 30
 
 workers:
   agent_concurrency: 2

@@ -90,6 +90,14 @@ func (r *Registry) Execute(ctx context.Context, cc CallContext, name string, raw
 		return r.artifactsList(ctx, cc, args)
 	case ToolArtifactsGet:
 		return r.artifactsGet(ctx, cc, args)
+	case ToolCollectionsList:
+		return r.collectionsList(ctx, cc, args)
+	case ToolCollectionsGet:
+		return r.collectionsGet(ctx, cc, args)
+	case ToolCollectionsAdd:
+		return r.collectionsAdd(ctx, cc, args)
+	case ToolCollectionsQuery:
+		return r.collectionsQuery(ctx, cc, args)
 	default:
 		return failResult("unknown_tool", "Unknown tool.")
 	}
@@ -644,6 +652,153 @@ func (r *Registry) mentionsList(ctx context.Context, cc CallContext, args map[st
 	return okResult(out)
 }
 
+// Collections ---------------------------------------------------------------
+
+func (r *Registry) collectionsList(ctx context.Context, cc CallContext, args map[string]any) Result {
+	slug := strings.TrimSpace(strArg(args, "space_slug"))
+	spaces := []store.Space{}
+	if slug != "" {
+		sp, e := r.spaceBySlug(ctx, slug, cc.ActorID)
+		if e != nil {
+			return failResult(e.Code, e.Message)
+		}
+		if e := r.authorize(ctx, cc, ToolCollectionsList, sp.ID, false); e != nil {
+			return failResult(e.Code, e.Message)
+		}
+		spaces = append(spaces, *sp)
+	} else if cc.IsAgent {
+		if cc.SpaceID == "" {
+			return failResult("forbidden", "Agent is not assigned to this Space.")
+		}
+		if e := r.authorize(ctx, cc, ToolCollectionsList, cc.SpaceID, false); e != nil {
+			return failResult(e.Code, e.Message)
+		}
+		sp, err := r.store.SpaceByID(ctx, cc.SpaceID)
+		if err != nil {
+			return failResultFrom(err)
+		}
+		spaces = append(spaces, *sp)
+	} else {
+		list, err := r.store.ListSpaces(ctx, cc.ActorID)
+		if err != nil {
+			return failResultFrom(err)
+		}
+		spaces = list
+	}
+
+	out := []store.Collection{}
+	for _, sp := range spaces {
+		items, err := r.store.ListCollections(ctx, sp.ID)
+		if err != nil {
+			return failResultFrom(err)
+		}
+		out = append(out, items...)
+	}
+	return okResult(map[string]any{"items": out})
+}
+
+func (r *Registry) collectionsGet(ctx context.Context, cc CallContext, args map[string]any) Result {
+	sp, e := r.spaceBySlug(ctx, strArg(args, "space_slug"), cc.ActorID)
+	if e != nil {
+		return failResult(e.Code, e.Message)
+	}
+	if e := r.authorize(ctx, cc, ToolCollectionsGet, sp.ID, false); e != nil {
+		return failResult(e.Code, e.Message)
+	}
+	collection, err := r.store.CollectionBySlug(ctx, sp.ID, strArg(args, "collection"))
+	if err != nil {
+		return failResultFrom(err)
+	}
+	return okResult(collection)
+}
+
+func (r *Registry) collectionsAdd(ctx context.Context, cc CallContext, args map[string]any) Result {
+	sp, e := r.spaceBySlug(ctx, strArg(args, "space_slug"), cc.ActorID)
+	if e != nil {
+		return failResult(e.Code, e.Message)
+	}
+	if e := r.authorize(ctx, cc, ToolCollectionsAdd, sp.ID, true); e != nil {
+		return failResult(e.Code, e.Message)
+	}
+	collection, err := r.store.CollectionBySlug(ctx, sp.ID, strArg(args, "collection"))
+	if err != nil {
+		return failResultFrom(err)
+	}
+	itemObj, ok := args["item"].(map[string]any)
+	if !ok {
+		return failResult("invalid_arguments", "item must be an object.")
+	}
+	data, err := json.Marshal(itemObj)
+	if err != nil {
+		return failResult("invalid_arguments", "item must be valid JSON.")
+	}
+	var postID *string
+	if raw := strings.TrimSpace(strArg(args, "post_id")); raw != "" {
+		post, err := r.store.GetPost(ctx, raw, cc.ActorID)
+		if err != nil {
+			return failResult("not_found", "Source post not found.")
+		}
+		if post.Space.ID != sp.ID {
+			return failResult("invalid_arguments", "Source post is in another Space.")
+		}
+		postID = &post.ID
+	}
+	item, err := r.store.AddCollectionItem(ctx, collection.ID, cc.ActorID, data, postID, nil)
+	if err != nil {
+		return failResultFrom(err)
+	}
+	return okResult(item)
+}
+
+func (r *Registry) collectionsQuery(ctx context.Context, cc CallContext, args map[string]any) Result {
+	sp, e := r.spaceBySlug(ctx, strArg(args, "space_slug"), cc.ActorID)
+	if e != nil {
+		return failResult(e.Code, e.Message)
+	}
+	if e := r.authorize(ctx, cc, ToolCollectionsQuery, sp.ID, false); e != nil {
+		return failResult(e.Code, e.Message)
+	}
+	collection, err := r.store.CollectionBySlug(ctx, sp.ID, strArg(args, "collection"))
+	if err != nil {
+		return failResultFrom(err)
+	}
+
+	query := store.CollectionQuery{
+		Limit:  intArg(args, "limit", 50),
+		Offset: intArg(args, "offset", 0),
+	}
+	if filter, ok := args["filter"].(map[string]any); ok {
+		query.Filter = filter
+	}
+	if raw, ok := args["sort"]; ok && raw != nil {
+		encoded, err := json.Marshal(raw)
+		if err != nil {
+			return failResult("invalid_arguments", "sort is invalid.")
+		}
+		sorts, err := store.ParseCollectionSort(encoded)
+		if err != nil {
+			return failResultFrom(err)
+		}
+		query.Sort = sorts
+	}
+	if raw, ok := args["aggregate"]; ok && raw != nil {
+		encoded, err := json.Marshal(raw)
+		if err != nil {
+			return failResult("invalid_arguments", "aggregate is invalid.")
+		}
+		var aggregates []store.CollectionAggregate
+		if err := json.Unmarshal(encoded, &aggregates); err != nil {
+			return failResult("invalid_arguments", "aggregate is invalid.")
+		}
+		query.Aggregate = aggregates
+	}
+	result, err := r.store.QueryCollection(ctx, collection.ID, query)
+	if err != nil {
+		return failResultFrom(err)
+	}
+	return okResult(result)
+}
+
 // Helpers -------------------------------------------------------------------
 
 func (r *Registry) spaceBySlug(ctx context.Context, slug, viewerID string) (*store.Space, *Error) {
@@ -676,6 +831,8 @@ func failResultFrom(err error) Result {
 		return failResult("forbidden", "You do not have permission to do that.")
 	case errors.Is(err, store.ErrConflict):
 		return failResult("conflict", "The resource changed; reload and try again.")
+	case errors.Is(err, store.ErrTooMany):
+		return failResult("too_many", strings.TrimPrefix(err.Error(), "too many: "))
 	case errors.Is(err, store.ErrInvalid):
 		msg := strings.TrimPrefix(err.Error(), "invalid: ")
 		return failResult("invalid_arguments", msg)
