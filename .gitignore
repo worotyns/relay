@@ -1,0 +1,16 @@
+.DS_Store
+*.log
+/data/
+/bin/
+/relay
+/config.yaml
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+web/.vite/
+web/coverage/
+web/test-results/
+web/playwright-report/
+.env
+.env.*
+!.env.example

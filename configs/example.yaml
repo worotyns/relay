@@ -1,0 +1,83 @@
+# Relay development configuration.
+# Copy to ./config.yaml. Values support ${ENV_VAR} expansion; environment
+# variables override the file (see internal/config).
+
+server:
+  host: "0.0.0.0"
+  port: 8080
+  base_url: "http://localhost:8080"
+
+database:
+  driver: sqlite
+  path: "./data/relay.db"
+  wal: true
+  busy_timeout_ms: 5000
+
+storage:
+  driver: local          # local | s3
+  local_path: "./data/uploads"
+  bucket: "${BUCKET_NAME}"
+  endpoint: "${AWS_ENDPOINT_URL_S3}"
+  region: "${AWS_REGION}"
+
+auth:
+  method: magic_link
+  allow_all: false       # dev convenience; still needs RELAY_DEV_MODE for the link log
+  allow:
+    domains: []
+    emails: []
+
+smtp:
+  host: ""
+  port: 587
+  username: ""
+  password: ""
+  from: "relay@localhost"
+  tls: true
+
+agents:
+  provider: openrouter
+  api_key: "${OPENROUTER_API_KEY}"
+  base_url: "https://openrouter.ai/api/v1"
+  default_model: "anthropic/claude-sonnet-4"
+  max_iterations: 8
+  max_runtime_seconds: 120
+  max_agent_depth: 2
+  max_cost_usd_per_run: 0.25
+  max_cost_usd_per_day: 10
+  # Outbound MCP servers available to selected agents. URLs and secrets are
+  # instance-operator configuration; agents can only pick from this list.
+  mcp_servers:
+    # - id: search
+    #   name: Search
+    #   url: "https://search-mcp.example.com/mcp"
+    #   headers:
+    #     Authorization: "Bearer ${SEARCH_MCP_TOKEN}"
+    #   timeout_seconds: 30
+
+workers:
+  agent_concurrency: 2
+  cleanup_interval_minutes: 60
+
+push:
+  vapid_public_key: "${VAPID_PUBLIC_KEY}"
+  vapid_private_key: "${VAPID_PRIVATE_KEY}"
+  subject: "mailto:admin@example.com"
+
+vault:
+  encryption: client_side_openpgp
+  server_decryption: false
+
+spaces:
+  default_visibility: instance
+
+media:
+  max_bytes: 8388608
+  local_path: "./data/uploads"
+
+backups:
+  keep: 14
+
+log:
+  level: info
+  format: json

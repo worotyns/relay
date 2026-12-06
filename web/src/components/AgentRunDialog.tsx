@@ -1,0 +1,110 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { RefreshCw } from 'lucide-react'
+import { useUI } from '../app/UIContext'
+import { api, errorMessage } from '../lib/api'
+import type { AgentRun, AgentRunEvent } from '../lib/types'
+import { absoluteTime, cn, formatCost, formatDuration } from '../lib/utils'
+import { Dialog } from './Dialog'
+
+interface AgentRunDialogProps {
+  runId: string | null
+  onClose: () => void
+}
+
+export function AgentRunDialog({ runId, onClose }: AgentRunDialogProps) {
+  const queryClient = useQueryClient()
+  const { toast } = useUI()
+  const query = useQuery({
+    queryKey: ['agent-run', runId],
+    enabled: Boolean(runId),
+    refetchInterval: (q) => {
+      const data = q.state.data as { run?: AgentRun } | undefined
+      return data?.run?.status === 'running' || data?.run?.status === 'queued' ? 3000 : false
+    },
+    queryFn: () => api.get<{ run: AgentRun; events: AgentRunEvent[] }>(`/agent-runs/${runId}`),
+  })
+
+  const run = query.data?.run
+  const events = query.data?.events ?? []
+  const duration =
+    run?.started_at && run?.finished_at
+      ? new Date(run.finished_at).getTime() - new Date(run.started_at).getTime()
+      : undefined
+
+  return (
+    <Dialog open={Boolean(runId)} onClose={onClose} title="Agent run" size="wide">
+      {query.isLoading ? (
+        <div className="py-6 text-center text-[11px] text-faint">loading run…</div>
+      ) : query.isError ? (
+        <div className="banner banner-red">{errorMessage(query.error)}</div>
+      ) : run ? (
+        <div className="stack-12">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+            <span className="inline-flex items-center gap-2 text-[12px]">
+              <span className={cn('status-dot', `status-${run.status}`)} />
+              {run.status}
+            </span>
+            <span className="text-[11px] text-faint">model: {run.model}</span>
+            <span className="text-[11px] text-faint">
+              tokens: {run.input_tokens} in / {run.output_tokens} out
+            </span>
+            <span className="text-[11px] text-faint">cost: {formatCost(run.cost_usd)}</span>
+            {duration !== undefined && (
+              <span className="text-[11px] text-faint">duration: {formatDuration(duration)}</span>
+            )}
+          </div>
+          <div className="text-[10.5px] text-faint">
+            started {run.created_at ? absoluteTime(run.created_at) : '—'}
+            {run.depth > 0 && ` · depth ${run.depth}`}
+          </div>
+          {run.error_message && <div className="banner banner-red">{run.error_message}</div>}
+          {(run.status === 'failed' || run.status === 'cancelled') && (
+            <div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  void api
+                    .post(`/agent-runs/${run.id}/retry`)
+                    .then(() => {
+                      void queryClient.invalidateQueries({ queryKey: ['posts'] })
+                      void queryClient.invalidateQueries({ queryKey: ['agent-runs'] })
+                      toast('Retry queued.', 'success')
+                      onClose()
+                    })
+                    .catch((err) => toast(errorMessage(err), 'error'))
+                }}
+              >
+                <RefreshCw size={11} />
+                retry run
+              </button>
+            </div>
+          )}
+          {run.prompt && (
+            <div>
+              <div className="section-title mb-1">Prompt</div>
+              <div className="mono-block max-h-32 overflow-auto whitespace-pre-wrap">{run.prompt}</div>
+            </div>
+          )}
+          <div>
+            <div className="section-title mb-1">Steps ({events.length})</div>
+            {events.length === 0 ? (
+              <div className="text-[11px] text-faint">No recorded steps.</div>
+            ) : (
+              <div className="max-h-56 overflow-auto">
+                {events.map((event) => (
+                  <div key={event.id} className="flex items-center justify-between gap-3 border-t border-border/60 py-1 text-[11px]">
+                    <span className="text-muted">{event.type}</span>
+                    <span className="text-faint">{absoluteTime(event.created_at)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="text-[11px] text-faint">Run not found.</div>
+      )}
+    </Dialog>
+  )
+}

@@ -1,0 +1,46 @@
+# Local container run. Podman-compatible:
+#   podman compose up --build
+#   podman compose down
+#
+# This is the development/standalone profile: local filesystem storage, no SMTP,
+# magic links printed to the container log. Litestream is NOT part of this compose
+# file; replication is a Fly.io deployment concern (see docs/11-deployment.md).
+services:
+  relay:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: relay:dev
+    container_name: relay
+    restart: unless-stopped
+    ports:
+      - "${RELAY_PORT:-8080}:8080"
+    environment:
+      PORT: "8080"
+      DATA_DIR: /data
+      DATABASE_PATH: /data/relay.db
+      STORAGE_DRIVER: local
+      RELAY_BASE_URL: "${RELAY_BASE_URL:-http://localhost:8080}"
+      RELAY_DEV_MODE: "${RELAY_DEV_MODE:-true}"
+      LOG_LEVEL: "${LOG_LEVEL:-debug}"
+      # Optional integrations:
+      # OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      # SMTP_HOST: "${SMTP_HOST:-}"
+      # SMTP_PORT: "587"
+      # SMTP_USERNAME: "${SMTP_USERNAME:-}"
+      # SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      # SMTP_FROM: "${SMTP_FROM:-relay@localhost}"
+      # VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
+      # VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
+      # GOMEMLIMIT: "180MiB"
+    volumes:
+      - relay-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 20s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  relay-data:

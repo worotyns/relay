@@ -1,0 +1,557 @@
+// Package agents defines the shared, permission-checked tool registry used by
+// the agent runtime and the MCP server, plus the context builder for prompts.
+//
+// The registry is deliberately small: every tool is native, validated against a
+// JSON Schema subset, and executed through the store's prepared queries. There
+// are no shell, filesystem, network or Vault tools.
+package agents
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// Tool is one native tool exposed to models and MCP clients.
+type Tool struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Parameters  map[string]any `json:"inputSchema"`
+	// Write is true for tools that create content and therefore require write
+	// access to the Space.
+	Write bool `json:"-"`
+	// Scope is the API token scope required for MCP write tools.
+	Scope string `json:"-"`
+}
+
+// Function is the OpenAI function-calling wrapper.
+type Function struct {
+	Type     string      `json:"type"`
+	Function FunctionDef `json:"function"`
+}
+
+// FunctionDef is the OpenAI function body.
+type FunctionDef struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Parameters  map[string]any `json:"parameters"`
+}
+
+// Result is the structured tool result returned to models and MCP clients.
+type Result struct {
+	OK    bool   `json:"ok"`
+	Data  any    `json:"data,omitempty"`
+	Error *Error `json:"error,omitempty"`
+}
+
+// MarshalJSON emits exactly `{ok:true,data}` or `{ok:false,error}`.
+func (r Result) MarshalJSON() ([]byte, error) {
+	if r.OK {
+		return json.Marshal(struct {
+			OK   bool `json:"ok"`
+			Data any  `json:"data"`
+		}{OK: true, Data: r.Data})
+	}
+	return json.Marshal(struct {
+		OK    bool   `json:"ok"`
+		Error *Error `json:"error"`
+	}{OK: false, Error: r.Error})
+}
+
+// Error is a safe, caller-facing tool error. It never contains provider or
+// database internals.
+type Error struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// Tool names. Keep these stable; they are part of the public tool contract.
+const (
+	ToolTimelineList  = "relay.timeline.list"
+	ToolPostGet       = "relay.post.get"
+	ToolPostCreate    = "relay.post.create"
+	ToolCommentCreate = "relay.comment.create"
+	ToolCommentsList  = "relay.comments.list"
+	ToolSpacesList    = "relay.spaces.list"
+	ToolSpacesGet     = "relay.spaces.get"
+	ToolMentionsList  = "relay.mentions.list"
+	ToolAgentsList    = "relay.agents.list"
+	ToolAgentsInvoke  = "relay.agents.invoke"
+)
+
+func okResult(data any) Result { return Result{OK: true, Data: data} }
+
+func failResult(code, message string) Result {
+	return Result{OK: false, Error: &Error{Code: code, Message: message}}
+}
+
+// Definitions returns the stable tool catalog. The returned slice is copied so
+// callers cannot mutate the package-level definitions.
+func Definitions() []Tool {
+	out := make([]Tool, len(catalog))
+	copy(out, catalog)
+	return out
+}
+
+// Definition returns one tool by name.
+func Definition(name string) (Tool, bool) {
+	for _, t := range catalog {
+		if t.Name == name {
+			return t, true
+		}
+	}
+	return Tool{}, false
+}
+
+// OpenAI converts tools to the OpenAI function-calling schema shape.
+func OpenAI(tools []Tool) []Function {
+	out := make([]Function, 0, len(tools))
+	for _, t := range tools {
+		out = append(out, Function{
+			Type: "function",
+			Function: FunctionDef{
+				Name:        t.Name,
+				Description: t.Description,
+				Parameters:  t.Parameters,
+			},
+		})
+	}
+	return out
+}
+
+// MCPTools converts tools to the MCP tools/list shape.
+func MCPTools(tools []Tool) []map[string]any {
+	out := make([]map[string]any, 0, len(tools))
+	for _, t := range tools {
+		out = append(out, map[string]any{
+			"name":        t.Name,
+			"description": t.Description,
+			"inputSchema": t.Parameters,
+		})
+	}
+	return out
+}
+
+// ReadToolNames is the set granted to agents by default (all read tools).
+func ReadToolNames() []string {
+	out := make([]string, 0, len(catalog))
+	for _, t := range catalog {
+		if !t.Write {
+			out = append(out, t.Name)
+		}
+	}
+	return out
+}
+
+// DefaultAgentToolNames is what an agent may call when space_agents has no
+// allowlist: every read tool plus relay.comment.create.
+func DefaultAgentToolNames() []string {
+	out := ReadToolNames()
+	out = append(out, ToolPostCreate, ToolCommentCreate, ToolAgentsInvoke)
+	sort.Strings(out)
+	return out
+}
+
+// IsKnownTool reports whether name is one of the native tools.
+func IsKnownTool(name string) bool {
+	_, ok := Definition(name)
+	return ok
+}
+
+// ValidateArguments validates raw JSON arguments against a tool schema. It
+// returns the decoded object so handlers do not need a second decode pass.
+// Unknown fields are rejected.
+func ValidateArguments(schema map[string]any, raw json.RawMessage) (map[string]any, error) {
+	var value any
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		value = map[string]any{}
+	} else {
+		dec := json.NewDecoder(bytes.NewReader(trimmed))
+		dec.UseNumber()
+		if err := dec.Decode(&value); err != nil {
+			return nil, fmt.Errorf("invalid JSON: %w", err)
+		}
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			return nil, fmt.Errorf("invalid JSON: trailing data")
+		}
+	}
+	if err := validateNode(schema, value, "$"); err != nil {
+		return nil, err
+	}
+	obj, ok := value.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("$: expected object")
+	}
+	return obj, nil
+}
+
+func validateNode(schema map[string]any, value any, path string) error {
+	if schema == nil {
+		return nil
+	}
+
+	if rawType, exists := schema["type"]; exists {
+		types := schemaTypes(rawType)
+		if len(types) > 0 {
+			matched := false
+			for _, t := range types {
+				if matchesType(t, value) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return fmt.Errorf("%s: expected %s", path, strings.Join(types, " or "))
+			}
+		}
+	}
+
+	if enumRaw, exists := schema["enum"]; exists {
+		if list, ok := enumRaw.([]any); ok {
+			found := false
+			for _, candidate := range list {
+				if anyEqual(candidate, value) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("%s: must be one of the allowed values", path)
+			}
+		}
+	}
+
+	switch v := value.(type) {
+	case map[string]any:
+		return validateObject(schema, v, path)
+	case []any:
+		return validateArray(schema, v, path)
+	case string:
+		if min, ok := schemaInt(schema, "minLength"); ok && len([]rune(v)) < min {
+			return fmt.Errorf("%s: must be at least %d characters", path, min)
+		}
+		if max, ok := schemaInt(schema, "maxLength"); ok && len([]rune(v)) > max {
+			return fmt.Errorf("%s: must be at most %d characters", path, max)
+		}
+		if pattern, ok := schema["pattern"].(string); ok && pattern != "" {
+			re, err := regexp.Compile(pattern)
+			if err == nil && !re.MatchString(v) {
+				return fmt.Errorf("%s: has an invalid format", path)
+			}
+		}
+	case json.Number:
+		f, err := v.Float64()
+		if err != nil {
+			return fmt.Errorf("%s: invalid number", path)
+		}
+		if min, ok := schemaFloat(schema, "minimum"); ok && f < min {
+			return fmt.Errorf("%s: must be >= %v", path, min)
+		}
+		if max, ok := schemaFloat(schema, "maximum"); ok && f > max {
+			return fmt.Errorf("%s: must be <= %v", path, max)
+		}
+	}
+	return nil
+}
+
+func validateObject(schema map[string]any, obj map[string]any, path string) error {
+	props, _ := schema["properties"].(map[string]any)
+	if required, ok := schema["required"].([]string); ok {
+		for _, key := range required {
+			if _, present := obj[key]; !present {
+				return fmt.Errorf("%s: missing required field %q", path, key)
+			}
+		}
+	} else if requiredAny, ok := schema["required"].([]any); ok {
+		for _, rawKey := range requiredAny {
+			key, _ := rawKey.(string)
+			if _, present := obj[key]; !present {
+				return fmt.Errorf("%s: missing required field %q", path, key)
+			}
+		}
+	}
+
+	if additional, exists := schema["additionalProperties"]; exists {
+		if allowed, isBool := additional.(bool); isBool && !allowed {
+			keys := make([]string, 0, len(obj))
+			for key := range obj {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			for _, key := range keys {
+				if _, known := props[key]; !known {
+					return fmt.Errorf("%s: unknown field %q", path, key)
+				}
+			}
+		}
+	}
+
+	keys := make([]string, 0, len(obj))
+	for key := range obj {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		childSchema, known := props[key]
+		if !known {
+			continue
+		}
+		child, ok := childSchema.(map[string]any)
+		if !ok {
+			continue
+		}
+		if err := validateNode(child, obj[key], path+"."+key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateArray(schema map[string]any, arr []any, path string) error {
+	if max, ok := schemaInt(schema, "maxItems"); ok && len(arr) > max {
+		return fmt.Errorf("%s: must contain at most %d items", path, max)
+	}
+	if min, ok := schemaInt(schema, "minItems"); ok && len(arr) < min {
+		return fmt.Errorf("%s: must contain at least %d items", path, min)
+	}
+	items, _ := schema["items"].(map[string]any)
+	if items == nil {
+		return nil
+	}
+	for i, item := range arr {
+		if err := validateNode(items, item, fmt.Sprintf("%s[%d]", path, i)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func schemaTypes(raw any) []string {
+	switch v := raw.(type) {
+	case string:
+		return []string{v}
+	case []string:
+		return v
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func matchesType(t string, value any) bool {
+	switch t {
+	case "object":
+		_, ok := value.(map[string]any)
+		return ok
+	case "array":
+		_, ok := value.([]any)
+		return ok
+	case "string":
+		_, ok := value.(string)
+		return ok
+	case "boolean":
+		_, ok := value.(bool)
+		return ok
+	case "null":
+		return value == nil
+	case "number":
+		_, ok := value.(json.Number)
+		return ok
+	case "integer":
+		n, ok := value.(json.Number)
+		if !ok {
+			return false
+		}
+		f, err := n.Float64()
+		return err == nil && f == float64(int64(f))
+	}
+	return false
+}
+
+func anyEqual(a, b any) bool {
+	aj, errA := json.Marshal(a)
+	bj, errB := json.Marshal(b)
+	return errA == nil && errB == nil && bytes.Equal(aj, bj)
+}
+
+func schemaInt(schema map[string]any, key string) (int, bool) {
+	switch v := schema[key].(type) {
+	case int:
+		return v, true
+	case int64:
+		return int(v), true
+	case float64:
+		return int(v), true
+	case json.Number:
+		n, err := strconv.Atoi(v.String())
+		return n, err == nil
+	}
+	return 0, false
+}
+
+func schemaFloat(schema map[string]any, key string) (float64, bool) {
+	switch v := schema[key].(type) {
+	case int:
+		return float64(v), true
+	case int64:
+		return float64(v), true
+	case float64:
+		return v, true
+	case json.Number:
+		f, err := v.Float64()
+		return f, err == nil
+	}
+	return 0, false
+}
+
+// Schema helpers -------------------------------------------------------------
+
+func objSchema(props map[string]any, required ...string) map[string]any {
+	s := map[string]any{
+		"type":                 "object",
+		"properties":           props,
+		"additionalProperties": false,
+	}
+	if len(required) > 0 {
+		rs := make([]any, len(required))
+		for i, r := range required {
+			rs[i] = r
+		}
+		s["required"] = rs
+	}
+	return s
+}
+
+func stringSchema(desc string, minLength, maxLength int) map[string]any {
+	s := map[string]any{"type": "string", "description": desc}
+	if minLength > 0 {
+		s["minLength"] = minLength
+	}
+	if maxLength > 0 {
+		s["maxLength"] = maxLength
+	}
+	return s
+}
+
+func intSchema(desc string, min, max int) map[string]any {
+	return map[string]any{
+		"type":        "integer",
+		"description": desc,
+		"minimum":     min,
+		"maximum":     max,
+	}
+}
+
+func boolSchema(desc string) map[string]any {
+	return map[string]any{"type": "boolean", "description": desc}
+}
+
+var catalog = []Tool{
+	{
+		Name: ToolTimelineList,
+		Description: "List recent posts from a Space or the instance-wide timeline. " +
+			"Use space_slug to scope to one Space.",
+		Parameters: objSchema(map[string]any{
+			"space_slug": stringSchema("Space slug. Omit for the current Space (agents) or all Spaces (users).", 2, 40),
+			"tag":        stringSchema("Optional tag filter.", 1, 40),
+			"limit":      intSchema("Maximum number of posts (default 20).", 1, 50),
+			"cursor":     stringSchema("Opaque pagination cursor from a previous call.", 1, 512),
+			"archived":   map[string]any{"type": "boolean", "description": "Return archived posts instead of active ones."},
+		}),
+	},
+	{
+		Name:        ToolPostGet,
+		Description: "Fetch one post and, optionally, its comment thread.",
+		Parameters: objSchema(map[string]any{
+			"post_id":          stringSchema("Post id.", 1, 64),
+			"include_comments": boolSchema("Include the comment thread. Defaults to false."),
+		}, "post_id"),
+	},
+	{
+		Name:        ToolPostCreate,
+		Description: "Create a new post in a Space the caller can write to.",
+		Write:       true,
+		Scope:       "posts:write",
+		Parameters: objSchema(map[string]any{
+			"space_slug": stringSchema("Space slug.", 2, 40),
+			"content":    stringSchema("Post body (Markdown, plain text).", 1, 20000),
+			"tag_slugs": map[string]any{
+				"type":        "array",
+				"description": "Optional tag slugs.",
+				"maxItems":    10,
+				"items":       stringSchema("Tag slug.", 1, 24),
+			},
+		}, "space_slug", "content"),
+	},
+	{
+		Name:        ToolCommentCreate,
+		Description: "Reply with a comment on an existing post.",
+		Write:       true,
+		Scope:       "comments:write",
+		Parameters: objSchema(map[string]any{
+			"post_id":   stringSchema("Post id to comment on.", 1, 64),
+			"content":   stringSchema("Comment body.", 1, 10000),
+			"parent_id": map[string]any{"type": []any{"string", "null"}, "description": "Optional top-level comment id to reply to."},
+		}, "post_id", "content"),
+	},
+	{
+		Name:        ToolCommentsList,
+		Description: "List the comment thread for a post.",
+		Parameters: objSchema(map[string]any{
+			"post_id": stringSchema("Post id.", 1, 64),
+			"limit":   intSchema("Maximum number of comments (default 50).", 1, 100),
+			"cursor":  stringSchema("Opaque pagination cursor (reserved).", 1, 512),
+		}, "post_id"),
+	},
+	{
+		Name:        ToolSpacesList,
+		Description: "List Spaces the caller can read. Agents only see Spaces where they are enabled.",
+		Parameters:  objSchema(map[string]any{}),
+	},
+	{
+		Name:        ToolSpacesGet,
+		Description: "Fetch one Space by slug.",
+		Parameters: objSchema(map[string]any{
+			"slug": stringSchema("Space slug.", 2, 40),
+		}, "slug"),
+	},
+	{
+		Name: ToolMentionsList,
+		Description: "List recent posts and comments that mention the caller. " +
+			"Unread tracking is not available; unread_only is accepted but ignored.",
+		Parameters: objSchema(map[string]any{
+			"limit":       intSchema("Maximum mentions to return (default 20).", 1, 50),
+			"unread_only": boolSchema("Accepted for compatibility; no read state is stored."),
+		}),
+	},
+	{
+		Name:        ToolAgentsList,
+		Description: "List agents visible to the caller. Agent system prompts and configuration are never returned.",
+		Parameters:  objSchema(map[string]any{}),
+	},
+	{
+		Name:        ToolAgentsInvoke,
+		Description: "Invoke another agent in a Space. Creates a durable agent run; depth limits apply.",
+		Write:       true,
+		Scope:       "agents:invoke",
+		Parameters: objSchema(map[string]any{
+			"agent":      stringSchema("Agent username.", 2, 32),
+			"space_slug": stringSchema("Space slug. Omit for the current Space (agents) or use for humans.", 2, 40),
+			"prompt":     stringSchema("Instruction for the agent.", 1, 8000),
+			"post_id":    stringSchema("Optional post id to attach the run to.", 1, 64),
+		}, "agent", "prompt"),
+	},
+}

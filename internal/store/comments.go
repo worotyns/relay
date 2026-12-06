@@ -1,0 +1,458 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+)
+
+// CreateCommentInput describes a comment or one-level reply.
+type CreateCommentInput struct {
+	PostID        string
+	AuthorID      string
+	ParentID      *string
+	Content       string
+	AttachmentIDs []string
+	AgentDepth    int
+	MaxAgentDepth int
+}
+
+// CreateComment inserts a comment, attaches media and resolves mentions.
+func (s *Store) CreateComment(ctx context.Context, in CreateCommentInput) (*Comment, error) {
+	in.Content = strings.TrimSpace(in.Content)
+	if in.Content == "" && len(in.AttachmentIDs) == 0 {
+		return nil, invalid("content or an attachment is required")
+	}
+	if len(in.Content) > 10000 {
+		return nil, invalid("comment exceeds 10000 characters")
+	}
+	if len(in.AttachmentIDs) > 10 {
+		return nil, invalid("at most 10 attachments are allowed")
+	}
+	commentID := NewID()
+	err := s.Tx(ctx, func(tx *sql.Tx) error {
+		var spaceID, postAuthor string
+		var deleted sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT space_id,author_id,deleted_at FROM posts WHERE id = ?`,
+			in.PostID).Scan(&spaceID, &postAuthor, &deleted)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if deleted.Valid {
+			return ErrNotFound
+		}
+		if in.ParentID != nil {
+			var parentPost string
+			var parentID sql.NullString
+			var parentDeleted sql.NullString
+			err := tx.QueryRowContext(ctx, `SELECT post_id,parent_id,deleted_at
+				FROM comments WHERE id = ?`, *in.ParentID).Scan(&parentPost, &parentID, &parentDeleted)
+			if errors.Is(err, sql.ErrNoRows) {
+				return invalid("parent comment not found")
+			}
+			if err != nil {
+				return err
+			}
+			if parentPost != in.PostID {
+				return invalid("parent comment belongs to another post")
+			}
+			if parentDeleted.Valid {
+				return invalid("cannot reply to a deleted comment")
+			}
+			if parentID.Valid {
+				return invalid("only one reply level is supported; reply to the top-level comment")
+			}
+		}
+		now := Now()
+		if _, err := tx.ExecContext(ctx, `INSERT INTO comments
+			(id,post_id,author_id,parent_id,content,created_at,updated_at)
+			VALUES (?,?,?,?,?,?,?)`,
+			commentID, in.PostID, in.AuthorID, in.ParentID, in.Content, now, now); err != nil {
+			return err
+		}
+		if err := attachMediaTx(ctx, tx, "comment_id", commentID, in.AuthorID, in.AttachmentIDs); err != nil {
+			return err
+		}
+		_, err = resolveMentionsTx(ctx, tx, in.Content, in.AuthorID, &in.PostID, &commentID,
+			spaceID, in.AgentDepth, in.MaxAgentDepth)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetComment(ctx, commentID, in.AuthorID)
+}
+
+// GetComment returns one hydrated comment.
+func (s *Store) GetComment(ctx context.Context, id, viewerID string) (*Comment, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT c.id,c.post_id,c.parent_id,c.author_id,
+		u.username,u.display_name,u.user_type,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at
+		FROM comments c JOIN users u ON u.id = c.author_id WHERE c.id = ?`, id)
+	c, err := scanComment(row)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.hydrateComments(ctx, []*Comment{c}, viewerID); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func scanComment(row chainScanner) (*Comment, error) {
+	var c Comment
+	var parent, avatar, deleted sql.NullString
+	err := row.Scan(&c.ID, &c.PostID, &parent, &c.Author.ID, &c.Author.Username,
+		&c.Author.DisplayName, &c.Author.UserType, &avatar, &c.Content,
+		&c.CreatedAt, &c.UpdatedAt, &deleted)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if parent.Valid {
+		c.ParentID = &parent.String
+	}
+	if avatar.Valid && avatar.String != "" {
+		url := "/api/v1/users/" + c.Author.Username + "/avatar"
+		c.Author.AvatarURL = &url
+	}
+	if deleted.Valid {
+		c.DeletedAt = &deleted.String
+		c.Content = "[deleted]"
+	}
+	c.Attachments = []Attachment{}
+	c.Reactions = []Reaction{}
+	c.Mentions = []MentionRef{}
+	return &c, nil
+}
+
+// ListComments returns a thread: top-level comments with one reply level.
+func (s *Store) ListComments(ctx context.Context, postID, viewerID string) ([]Comment, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id,c.post_id,c.parent_id,c.author_id,
+		u.username,u.display_name,u.user_type,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at
+		FROM comments c JOIN users u ON u.id = c.author_id
+		WHERE c.post_id = ? ORDER BY c.created_at ASC, c.id ASC`, postID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	all := []*Comment{}
+	for rows.Next() {
+		c, err := scanComment(rows)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.hydrateComments(ctx, all, viewerID); err != nil {
+		return nil, err
+	}
+	return nestComments(all), nil
+}
+
+func nestComments(all []*Comment) []Comment {
+	top := []*Comment{}
+	byID := map[string]*Comment{}
+	for _, c := range all {
+		if c.ParentID == nil {
+			top = append(top, c)
+			byID[c.ID] = c
+		}
+	}
+	for _, c := range all {
+		if c.ParentID == nil {
+			continue
+		}
+		if parent, ok := byID[*c.ParentID]; ok {
+			parent.Replies = append(parent.Replies, *c)
+		} else {
+			top = append(top, c)
+		}
+	}
+	out := make([]Comment, 0, len(top))
+	for _, c := range top {
+		out = append(out, *c)
+	}
+	return out
+}
+
+// GetThread returns a post and its comments in one call.
+func (s *Store) GetThread(ctx context.Context, postID, viewerID string) (*Thread, error) {
+	p, err := s.GetPost(ctx, postID, viewerID)
+	if err != nil {
+		return nil, err
+	}
+	comments, err := s.ListComments(ctx, postID, viewerID)
+	if err != nil {
+		return nil, err
+	}
+	watching, err := s.IsWatching(ctx, postID, viewerID)
+	if err != nil {
+		return nil, err
+	}
+	return &Thread{Post: *p, Comments: comments, Watching: watching}, nil
+}
+
+// UpdateComment edits a comment; author or instance admin only.
+func (s *Store) UpdateComment(ctx context.Context, id, editorID, content string, isAdmin bool) (*Comment, error) {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return nil, invalid("content is required")
+	}
+	var authorID string
+	var deleted sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT author_id,deleted_at FROM comments WHERE id = ?`, id).
+		Scan(&authorID, &deleted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if deleted.Valid {
+		return nil, ErrNotFound
+	}
+	if authorID != editorID && !isAdmin {
+		return nil, ErrForbidden
+	}
+	now := Now()
+	if _, err := s.db.ExecContext(ctx, `UPDATE comments SET content = ?, updated_at = ?, edited_at = ?
+		WHERE id = ?`, content, now, now, id); err != nil {
+		return nil, err
+	}
+	return s.GetComment(ctx, id, editorID)
+}
+
+// DeleteComment soft-deletes a comment.
+func (s *Store) DeleteComment(ctx context.Context, id, actorID string, isAdmin bool) error {
+	var authorID string
+	var deleted sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT author_id,deleted_at FROM comments WHERE id = ?`, id).
+		Scan(&authorID, &deleted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if deleted.Valid {
+		return nil
+	}
+	if authorID != actorID && !isAdmin {
+		return ErrForbidden
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE comments SET deleted_at = ?, updated_at = ? WHERE id = ?`,
+		Now(), Now(), id)
+	return err
+}
+
+func (s *Store) hydrateComments(ctx context.Context, comments []*Comment, viewerID string) error {
+	if len(comments) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(comments))
+	deleted := map[string]bool{}
+	for _, c := range comments {
+		ids = append(ids, c.ID)
+		if c.DeletedAt != nil {
+			deleted[c.ID] = true
+		}
+	}
+	ph := placeholders(len(ids))
+	args := stringsToAny(ids)
+
+	atts, err := s.queryAttachments(ctx, `comment_id IN (`+ph+`)`, args)
+	if err != nil {
+		return err
+	}
+	reacts, err := s.queryCommentReactions(ctx, ph, ids, viewerID)
+	if err != nil {
+		return err
+	}
+	mens, err := s.queryCommentMentions(ctx, ph, args)
+	if err != nil {
+		return err
+	}
+	for _, c := range comments {
+		if v, ok := atts[c.ID]; ok {
+			c.Attachments = v
+		}
+		if v, ok := reacts[c.ID]; ok {
+			c.Reactions = v
+		}
+		if v, ok := mens[c.ID]; ok {
+			c.Mentions = v
+		}
+		if deleted[c.ID] {
+			c.Attachments = []Attachment{}
+			c.Reactions = []Reaction{}
+		}
+	}
+	return nil
+}
+
+func (s *Store) queryCommentReactions(ctx context.Context, ph string, ids []string, viewerID string) (map[string][]Reaction, error) {
+	args := append([]any{viewerID, viewerID}, stringsToAny(ids)...)
+	rows, err := s.db.QueryContext(ctx, `SELECT comment_id,emoji,COUNT(*),
+		SUM(CASE WHEN user_id = ? THEN 1 ELSE 0 END),
+		MIN(CASE WHEN user_id = ? THEN id END)
+		FROM reactions WHERE comment_id IN (`+ph+`) GROUP BY comment_id,emoji
+		ORDER BY MIN(created_at)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]Reaction{}
+	for rows.Next() {
+		var id string
+		var r Reaction
+		var mine int
+		var rid sql.NullString
+		if err := rows.Scan(&id, &r.Emoji, &r.Count, &mine, &rid); err != nil {
+			return nil, err
+		}
+		r.Reacted = mine > 0
+		if rid.Valid {
+			r.ID = rid.String
+		}
+		out[id] = append(out[id], r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) queryCommentMentions(ctx context.Context, ph string, args []any) (map[string][]MentionRef, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT m.comment_id,u.id,u.username FROM mentions m
+		JOIN users u ON u.id = m.mentioned_user_id
+		WHERE m.comment_id IN (`+ph+`) ORDER BY m.created_at`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]MentionRef{}
+	for rows.Next() {
+		var id string
+		var m MentionRef
+		if err := rows.Scan(&id, &m.UserID, &m.Username); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], m)
+	}
+	return out, rows.Err()
+}
+
+// Reactions ----------------------------------------------------------------
+
+// AddPostReaction adds an idempotent reaction and returns its summary.
+func (s *Store) AddPostReaction(ctx context.Context, postID, userID, emoji string) (*Reaction, error) {
+	if err := validateEmoji(emoji); err != nil {
+		return nil, err
+	}
+	var exists int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM posts WHERE id = ? AND deleted_at IS NULL`,
+		postID).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if exists == 0 {
+		return nil, ErrNotFound
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO reactions
+		(id,post_id,user_id,emoji,created_at) VALUES (?,?,?,?,?)`,
+		NewID(), postID, userID, emoji, Now()); err != nil {
+		return nil, err
+	}
+	return s.postReactionSummary(ctx, postID, userID, emoji)
+}
+
+// AddCommentReaction adds an idempotent reaction on a comment.
+func (s *Store) AddCommentReaction(ctx context.Context, commentID, userID, emoji string) (*Reaction, error) {
+	if err := validateEmoji(emoji); err != nil {
+		return nil, err
+	}
+	var exists int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM comments WHERE id = ? AND deleted_at IS NULL`,
+		commentID).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if exists == 0 {
+		return nil, ErrNotFound
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO reactions
+		(id,comment_id,user_id,emoji,created_at) VALUES (?,?,?,?,?)`,
+		NewID(), commentID, userID, emoji, Now()); err != nil {
+		return nil, err
+	}
+	return s.commentReactionSummary(ctx, commentID, userID, emoji)
+}
+
+// DeleteReaction removes a reaction owned by the caller.
+func (s *Store) DeleteReaction(ctx context.Context, reactionID, userID string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM reactions WHERE id = ? AND user_id = ?`,
+		reactionID, userID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) postReactionSummary(ctx context.Context, postID, viewerID, emoji string) (*Reaction, error) {
+	var r Reaction
+	var mine int
+	var rid sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*),
+		SUM(CASE WHEN user_id = ? THEN 1 ELSE 0 END),
+		MIN(CASE WHEN user_id = ? THEN id END)
+		FROM reactions WHERE post_id = ? AND emoji = ?`, viewerID, viewerID, postID, emoji).
+		Scan(&r.Count, &mine, &rid)
+	if err != nil {
+		return nil, err
+	}
+	r.Emoji = emoji
+	r.Reacted = mine > 0
+	if rid.Valid {
+		r.ID = rid.String
+	}
+	return &r, nil
+}
+
+func (s *Store) commentReactionSummary(ctx context.Context, commentID, viewerID, emoji string) (*Reaction, error) {
+	var r Reaction
+	var mine int
+	var rid sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*),
+		SUM(CASE WHEN user_id = ? THEN 1 ELSE 0 END),
+		MIN(CASE WHEN user_id = ? THEN id END)
+		FROM reactions WHERE comment_id = ? AND emoji = ?`, viewerID, viewerID, commentID, emoji).
+		Scan(&r.Count, &mine, &rid)
+	if err != nil {
+		return nil, err
+	}
+	r.Emoji = emoji
+	r.Reacted = mine > 0
+	if rid.Valid {
+		r.ID = rid.String
+	}
+	return &r, nil
+}
+
+func validateEmoji(emoji string) error {
+	emoji = strings.TrimSpace(emoji)
+	if emoji == "" || len(emoji) > 32 {
+		return invalid("emoji must be 1..32 bytes")
+	}
+	if strings.ContainsAny(emoji, "\n\r\t") {
+		return invalid("invalid emoji")
+	}
+	return nil
+}

@@ -1,0 +1,72 @@
+# Fly.io production configuration example.
+# Copy to config.yaml? No — Fly injects env vars; this file documents the YAML
+# equivalent. In production set RELAY_CONFIG=/data/config.yaml only if you need
+# file-based settings. Prefer secrets + env.
+
+server:
+  host: "0.0.0.0"
+  port: 8080
+  base_url: "https://relay.example.com"
+
+database:
+  driver: sqlite
+  path: "/data/relay.db"
+  wal: true
+  busy_timeout_ms: 5000
+
+storage:
+  driver: s3
+  bucket: "${BUCKET_NAME}"
+  endpoint: "${AWS_ENDPOINT_URL_S3}"
+  region: "${AWS_REGION}"
+
+auth:
+  method: magic_link
+  allow:
+    domains:
+      - company.pl
+    emails: []
+
+smtp:
+  host: "${SMTP_HOST}"
+  port: 587
+  username: "${SMTP_USERNAME}"
+  password: "${SMTP_PASSWORD}"
+  from: "relay@example.com"
+  tls: true
+
+agents:
+  provider: openrouter
+  api_key: "${OPENROUTER_API_KEY}"
+  base_url: "https://openrouter.ai/api/v1"
+  max_iterations: 8
+  max_runtime_seconds: 120
+  max_agent_depth: 2
+  max_cost_usd_per_run: 0.25
+  max_cost_usd_per_day: 10
+  mcp_servers:
+    # - id: search
+    #   name: Search
+    #   url: "https://search-mcp.example.com/mcp"
+    #   headers:
+    #     Authorization: "Bearer ${SEARCH_MCP_TOKEN}"
+    #   timeout_seconds: 30
+
+workers:
+  agent_concurrency: 2
+
+push:
+  vapid_public_key: "${VAPID_PUBLIC_KEY}"
+  vapid_private_key: "${VAPID_PRIVATE_KEY}"
+  subject: "mailto:admin@example.com"
+
+vault:
+  encryption: client_side_openpgp
+  server_decryption: false
+
+media:
+  max_bytes: 8388608
+
+log:
+  level: info
+  format: json

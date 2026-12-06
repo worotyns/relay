@@ -1,0 +1,34 @@
+# VCS and local artifacts
+.git
+.gitignore
+.github
+.DS_Store
+*.log
+
+# Local runtime state and secrets
+.env
+.env.*
+config.yaml
+data
+bin
+/relay
+*.db
+*.db-wal
+*.db-shm
+
+# Local frontend artifacts; the image builds web/dist from source
+web/node_modules
+web/dist
+web/.vite
+web/coverage
+web/test-results
+web/playwright-report
+web/.env
+web/.env.*
+
+# Not needed in the build context or runtime
+docs
+configs
+docker-compose.yml
+Makefile
+README.md

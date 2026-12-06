@@ -1,0 +1,132 @@
+version: "3"
+
+dotenv: [".env"]
+
+# Relay task runner — https://taskfile.dev
+# Requires: go, node/npm, and optionally task itself (`brew install go-task`).
+# Containers use podman locally: `task docker`, `task compose`.
+
+vars:
+  BIN: bin/relay
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo 0.3.0-dev
+  COMMIT:
+    sh: git rev-parse --short HEAD 2>/dev/null || echo unknown
+  BUILD_DATE:
+    sh: date -u +%Y-%m-%dT%H:%M:%SZ
+  LDFLAGS: -s -w -X main.version={{.VERSION}} -X main.commit={{.COMMIT}} -X main.buildDate={{.BUILD_DATE}}
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+    silent: true
+
+  setup:
+    desc: Install frontend dependencies and create a local config
+    cmds:
+      - test -f config.yaml || cp configs/example.yaml config.yaml
+      - npm --prefix web install
+
+  dev:
+    desc: Run the Go API (:8080) and Vite (:5173) together
+    deps:
+      - dev:api
+      - dev:web
+
+  dev:api:
+    desc: Run the Go API with development defaults
+    cmds:
+      - |
+        RELAY_DEV_MODE=true \
+        RELAY_BASE_URL="${RELAY_BASE_URL:-http://localhost:8080}" \
+        LOG_LEVEL="${LOG_LEVEL:-debug}" \
+        go run ./cmd/relay
+
+  dev:web:
+    desc: Run the Vite dev server (proxies /api to :8080)
+    dir: web
+    cmds:
+      - npm run dev
+
+  build:
+    desc: Build a single binary with the frontend embedded
+    deps:
+      - web:build
+    cmds:
+      - mkdir -p bin
+      - CGO_ENABLED=0 go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.BIN}} ./cmd/relay
+      - echo "built {{.BIN}} ({{.VERSION}})"
+
+  web:build:
+    desc: Build the production PWA bundle
+    dir: web
+    cmds:
+      - npm run build
+
+  test:
+    desc: Run backend and frontend tests
+    cmds:
+      - task: test:go
+      - task: test:web
+
+  test:go:
+    desc: Run Go tests with the race detector
+    cmds:
+      - go test -race ./...
+
+  test:web:
+    desc: Run frontend typecheck and unit tests
+    dir: web
+    cmds:
+      - npm run typecheck
+      - npm run test -- --run
+
+  lint:
+    desc: Vet Go code and lint the frontend
+    cmds:
+      - go vet ./...
+      - task: typecheck
+
+  typecheck:
+    desc: Typecheck the frontend
+    dir: web
+    cmds:
+      - npm run typecheck
+
+  fmt:
+    desc: Format Go sources
+    cmds:
+      - gofmt -w ./cmd ./internal ./api ./migrations ./web/embed.go
+
+  migrate:
+    desc: Apply database migrations and exit
+    cmds:
+      - go run ./cmd/relay migrate
+
+  doctor:
+    desc: Validate configuration and external dependencies
+    cmds:
+      - go run ./cmd/relay doctor
+
+  backup:
+    desc: Write a consistent SQLite backup
+    cmds:
+      - go run ./cmd/relay backup
+
+  docker:
+    desc: Build the container image with podman
+    cmds:
+      - podman build -t relay:dev .
+
+  compose:
+    desc: Run the local compose stack with podman
+    cmds:
+      - podman compose up --build
+
+  clean:
+    desc: Remove build artifacts
+    cmds:
+      - rm -rf bin web/dist/assets web/dist/*.js web/dist/*.css web/dist/*.html
+      - mkdir -p web/dist && touch web/dist/.gitkeep

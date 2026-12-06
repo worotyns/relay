@@ -1,0 +1,1077 @@
+package server_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/worotyns/relay/internal/auth"
+	"github.com/worotyns/relay/internal/config"
+	"github.com/worotyns/relay/internal/database"
+	"github.com/worotyns/relay/internal/events"
+	"github.com/worotyns/relay/internal/media"
+	"github.com/worotyns/relay/internal/server"
+	"github.com/worotyns/relay/internal/storage"
+	"github.com/worotyns/relay/internal/store"
+)
+
+type harness struct {
+	t      *testing.T
+	url    string
+	cfg    *config.Config
+	store  *store.Store
+	server *httptest.Server
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	dir := t.TempDir()
+	cfg := config.Defaults()
+	cfg.DevMode = true
+	cfg.DataDir = dir
+	cfg.Database.Path = filepath.Join(dir, "relay.db")
+	cfg.Storage.Driver = "local"
+	cfg.Storage.LocalPath = filepath.Join(dir, "uploads")
+	cfg.Media.LocalPath = cfg.Storage.LocalPath
+	cfg.Server.BaseURL = "http://relay.test"
+
+	db, err := database.Open(cfg.Database.Path, true, 5000)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	if err := database.Migrate(context.Background(), db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+
+	st := store.New(db)
+	objects, err := storage.NewLocal(cfg.Storage.LocalPath)
+	if err != nil {
+		t.Fatalf("storage: %v", err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	hub := events.NewHub()
+	ev := events.NewService(st, hub, log)
+	med := media.New(cfg, st, objects, log)
+	authSvc := auth.New(cfg, st, log, nil)
+	srv := server.New(server.Deps{
+		Config: cfg, DB: db, Store: st, Auth: authSvc, Events: ev,
+		Media: med, Objects: objects, Log: log,
+	})
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return &harness{t: t, url: ts.URL, cfg: cfg, store: st, server: ts}
+}
+
+type client struct {
+	t    *testing.T
+	base string
+	http *http.Client
+	jar  *cookiejar.Jar
+}
+
+func (h *harness) user(email string) *client {
+	h.t.Helper()
+	jar, _ := cookiejar.New(nil)
+	c := &client{t: h.t, base: h.url, http: &http.Client{Jar: jar}, jar: jar}
+	resp, body := c.do(http.MethodPost, "/api/v1/auth/dev-login", map[string]any{"email": email})
+	if resp.StatusCode != http.StatusOK {
+		h.t.Fatalf("dev login %s: %d %s", email, resp.StatusCode, body)
+	}
+	return c
+}
+
+func (c *client) csrf() string {
+	u, _ := http.NewRequest(http.MethodGet, c.base, nil)
+	for _, ck := range c.jar.Cookies(u.URL) {
+		if ck.Name == "relay_csrf" {
+			return ck.Value
+		}
+	}
+	return ""
+}
+
+func (c *client) do(method, path string, payload any) (*http.Response, []byte) {
+	c.t.Helper()
+	var body io.Reader
+	if payload != nil {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			c.t.Fatalf("marshal: %v", err)
+		}
+		body = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(method, c.base+path, body)
+	if err != nil {
+		c.t.Fatalf("request: %v", err)
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if method != http.MethodGet && method != http.MethodHead {
+		req.Header.Set("X-CSRF-Token", c.csrf())
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	out, _ := io.ReadAll(resp.Body)
+	return resp, out
+}
+
+func decode[T any](t *testing.T, raw []byte) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatalf("decode %s: %v", raw, err)
+	}
+	return v
+}
+
+func TestFirstUserIsInstanceAdmin(t *testing.T) {
+	h := newHarness(t)
+	c := h.user("admin@example.com")
+	resp, body := c.do(http.MethodGet, "/api/v1/auth/me", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("me: %d %s", resp.StatusCode, body)
+	}
+	me := decode[struct {
+		User struct {
+			Username        string `json:"username"`
+			IsInstanceAdmin bool   `json:"is_instance_admin"`
+		} `json:"user"`
+		Spaces []struct {
+			Slug string `json:"slug"`
+		} `json:"spaces"`
+	}](t, body)
+	if !me.User.IsInstanceAdmin {
+		t.Fatal("first user should be instance admin")
+	}
+	if len(me.Spaces) != 2 {
+		t.Fatalf("expected default Spaces, got %d", len(me.Spaces))
+	}
+}
+
+func TestSpaceVisibilityAndWriteRoles(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	bob := h.user("bob@example.com")
+
+	resp, body := alice.do(http.MethodPost, "/api/v1/spaces", map[string]any{
+		"slug": "project-alpha", "name": "Project Alpha",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create space: %d %s", resp.StatusCode, body)
+	}
+
+	// Shared visibility: Bob can read without membership.
+	resp, body = bob.do(http.MethodGet, "/api/v1/spaces/project-alpha/posts", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("read as non-member: %d %s", resp.StatusCode, body)
+	}
+	// But not write.
+	resp, body = bob.do(http.MethodPost, "/api/v1/spaces/project-alpha/posts", map[string]any{"content": "hi"})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-member write: got %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/spaces/project-alpha/members", map[string]any{
+		"username": "bob", "role": "member",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("add member: %d %s", resp.StatusCode, body)
+	}
+	resp, body = bob.do(http.MethodPost, "/api/v1/spaces/project-alpha/posts", map[string]any{"content": "hello alpha"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("member write: %d %s", resp.StatusCode, body)
+	}
+	post := decode[struct {
+		ID     string `json:"id"`
+		Author struct {
+			Username string `json:"username"`
+		} `json:"author"`
+	}](t, body)
+	if post.Author.Username != "bob" {
+		t.Fatalf("unexpected author %q", post.Author.Username)
+	}
+
+	// Read-only member cannot write.
+	resp, body = alice.do(http.MethodPatch, "/api/v1/spaces/project-alpha/members/bob", map[string]any{"role": "readonly"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("demote: %d %s", resp.StatusCode, body)
+	}
+	resp, body = bob.do(http.MethodPost, "/api/v1/spaces/project-alpha/posts", map[string]any{"content": "nope"})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("readonly write: got %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestCommentsOneReplyLevel(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	resp, body := alice.do(http.MethodPost, "/api/v1/spaces/general/posts", map[string]any{"content": "root post"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	}
+	post := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/comments", map[string]any{"content": "top"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("comment: %d %s", resp.StatusCode, body)
+	}
+	top := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/comments", map[string]any{
+		"content": "reply", "parent_id": top.ID,
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("reply: %d %s", resp.StatusCode, body)
+	}
+	reply := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/comments", map[string]any{
+		"content": "reply to reply", "parent_id": reply.ID,
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("nested reply should fail, got %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = alice.do(http.MethodGet, "/api/v1/posts/"+post.ID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("thread: %d %s", resp.StatusCode, body)
+	}
+	thread := decode[struct {
+		Comments []struct {
+			Replies []struct {
+				ID string `json:"id"`
+			} `json:"replies"`
+		} `json:"comments"`
+	}](t, body)
+	if len(thread.Comments) != 1 || len(thread.Comments[0].Replies) != 1 {
+		t.Fatalf("unexpected thread shape: %s", body)
+	}
+}
+
+func TestVaultRequiresMembershipAndRegisteredRecipients(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	bob := h.user("bob@example.com")
+
+	fp := strings.Repeat("A", 40)
+	resp, body := alice.do(http.MethodPost, "/api/v1/keys", map[string]any{
+		"fingerprint":        fp,
+		"public_key_armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n" + strings.Repeat("x", 80) + "\n-----END PGP PUBLIC KEY BLOCK-----",
+		"label":              "test",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("register key: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/spaces/general/vault/notes", map[string]any{
+		"encrypted_payload": "-----BEGIN PGP MESSAGE-----\n\nciphertext",
+		"recipients":        []string{fp},
+		"metadata":          map[string]any{"recipients": 1},
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create note: %d %s", resp.StatusCode, body)
+	}
+	note := decode[struct {
+		ID               string `json:"id"`
+		EncryptedPayload string `json:"encrypted_payload"`
+	}](t, body)
+	if !strings.Contains(note.EncryptedPayload, "PGP MESSAGE") {
+		t.Fatal("note payload was not stored")
+	}
+
+	// Unregistered recipient is rejected.
+	resp, body = alice.do(http.MethodPost, "/api/v1/spaces/general/vault/notes", map[string]any{
+		"encrypted_payload": "-----BEGIN PGP MESSAGE-----\n\nx",
+		"recipients":        []string{strings.Repeat("B", 40)},
+		"metadata":          map[string]any{},
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unregistered recipient: got %d %s", resp.StatusCode, body)
+	}
+
+	// Non-member cannot read the Vault.
+	resp, body = bob.do(http.MethodGet, "/api/v1/spaces/general/vault/notes", nil)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-member vault read: got %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestUnauthenticatedAndCSRF(t *testing.T) {
+	h := newHarness(t)
+	jar, _ := cookiejar.New(nil)
+	c := &client{t: t, base: h.url, http: &http.Client{Jar: jar}, jar: jar}
+
+	resp, _ := c.do(http.MethodGet, "/api/v1/spaces", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated list: got %d", resp.StatusCode)
+	}
+
+	// Log in, then omit the CSRF header on a mutation.
+	resp, body := c.do(http.MethodPost, "/api/v1/auth/dev-login", map[string]any{"email": "csrf@example.com"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login: %d %s", resp.StatusCode, body)
+	}
+	req, _ := http.NewRequest(http.MethodPost, h.url+"/api/v1/spaces/general/posts",
+		strings.NewReader(`{"content":"no csrf"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("missing CSRF: got %d", resp.StatusCode)
+	}
+}
+
+func TestIdempotentPostCreate(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	body := mustJSON(t, map[string]any{"content": "exactly once"})
+	send := func() int {
+		req, _ := http.NewRequest(http.MethodPost, h.url+"/api/v1/spaces/general/posts", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "idem-1")
+		req.Header.Set("X-CSRF-Token", alice.csrf())
+		resp, err := alice.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			raw, _ := io.ReadAll(resp.Body)
+			t.Fatalf("create: %d %s", resp.StatusCode, raw)
+		}
+		return resp.StatusCode
+	}
+	send()
+	send()
+
+	_, listBody := alice.do(http.MethodGet, "/api/v1/spaces/general/posts", nil)
+	var page struct {
+		Items []struct {
+			Content string `json:"content"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(listBody, &page); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, p := range page.Items {
+		if p.Content == "exactly once" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected one post after replay, got %d", count)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestCommentMentionsAndReactions(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	bob := h.user("bob@example.com")
+	if resp, body := bob.do(http.MethodGet, "/api/v1/spaces/general/posts", nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("bob read: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body := alice.do(http.MethodPost, "/api/v1/spaces/general/posts", map[string]any{"content": "post"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	}
+	post := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/comments",
+		map[string]any{"content": "@bob take a look"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("comment with mention: %d %s", resp.StatusCode, body)
+	}
+	comment := decode[struct {
+		ID       string `json:"id"`
+		Mentions []struct {
+			Username string `json:"username"`
+		} `json:"mentions"`
+	}](t, body)
+	if len(comment.Mentions) != 1 || comment.Mentions[0].Username != "bob" {
+		t.Fatalf("mention not resolved: %s", body)
+	}
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/reactions", map[string]any{"emoji": "fire"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("post reaction: %d %s", resp.StatusCode, body)
+	}
+	reaction := decode[struct {
+		ID      string `json:"reaction_id"`
+		Count   int    `json:"count"`
+		Reacted bool   `json:"reacted"`
+	}](t, body)
+	if reaction.Count != 1 || !reaction.Reacted || reaction.ID == "" {
+		t.Fatalf("unexpected reaction: %s", body)
+	}
+	// Idempotent toggle.
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/reactions", map[string]any{"emoji": "fire"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("reaction replay: %d %s", resp.StatusCode, body)
+	}
+	replay := decode[struct {
+		Count int `json:"count"`
+	}](t, body)
+	if replay.Count != 1 {
+		t.Fatalf("reaction should be idempotent, got %d", replay.Count)
+	}
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/comments/"+comment.ID+"/reactions", map[string]any{"emoji": "fire"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("comment reaction: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestAPITokenScopesAndBearerAuth(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+
+	makeToken := func(scopes []string) string {
+		resp, body := alice.do(http.MethodPost, "/api/v1/tokens", map[string]any{
+			"name": "test", "scopes": scopes, "expires_days": 1,
+		})
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("create token: %d %s", resp.StatusCode, body)
+		}
+		out := decode[struct {
+			Token string `json:"token"`
+		}](t, body)
+		if out.Token == "" {
+			t.Fatal("raw token must be returned once")
+		}
+		return out.Token
+	}
+
+	readToken := makeToken([]string{"posts:read"})
+	postBearer := func(token string) int {
+		req, _ := http.NewRequest(http.MethodPost, h.url+"/api/v1/spaces/general/posts",
+			strings.NewReader(`{"content":"bearer post"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		// No CSRF header: bearer tokens are exempt.
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode
+	}
+	if got := postBearer(readToken); got != http.StatusForbidden {
+		t.Fatalf("read-only token write: got %d", got)
+	}
+	writeToken := makeToken([]string{"posts:write"})
+	if got := postBearer(writeToken); got != http.StatusCreated {
+		t.Fatalf("write token post: got %d", got)
+	}
+}
+
+func TestSSEReplayAndVaultFiltering(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	bob := h.user("bob@example.com")
+
+	resp, body := alice.do(http.MethodPost, "/api/v1/spaces/general/posts", map[string]any{"content": "sse post"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	}
+	fp := strings.Repeat("C", 40)
+	resp, body = alice.do(http.MethodPost, "/api/v1/keys", map[string]any{
+		"fingerprint":        fp,
+		"public_key_armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n" + strings.Repeat("x", 80) + "\n-----END PGP PUBLIC KEY BLOCK-----",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("key: %d %s", resp.StatusCode, body)
+	}
+	resp, body = alice.do(http.MethodPost, "/api/v1/spaces/general/vault/notes", map[string]any{
+		"encrypted_payload": "-----BEGIN PGP MESSAGE-----\n\nsecret",
+		"recipients":        []string{fp},
+		"metadata":          map[string]any{},
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("note: %d %s", resp.StatusCode, body)
+	}
+
+	// Member (alice) replays both events.
+	lines, cancel := alice.stream(t, "0")
+	defer cancel()
+	if !waitForLine(lines, "event: vault.updated", 2*time.Second) {
+		t.Fatal("member should receive vault.updated")
+	}
+
+	// Non-member (bob) must not receive vault.updated.
+	lines, cancel = bob.stream(t, "0")
+	defer cancel()
+	if waitForLine(lines, "event: vault.updated", 400*time.Millisecond) {
+		t.Fatal("non-member must not receive vault.updated")
+	}
+}
+
+func (c *client) stream(t *testing.T, lastID string) (<-chan string, func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/api/v1/events/stream", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Last-Event-ID", lastID)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		t.Fatalf("sse status: %d", resp.StatusCode)
+	}
+	ch := make(chan string, 32)
+	go func() {
+		defer resp.Body.Close()
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			select {
+			case ch <- sc.Text():
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return ch, cancel
+}
+
+func waitForLine(ch <-chan string, want string, timeout time.Duration) bool {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		select {
+		case line, ok := <-ch:
+			if !ok {
+				return false
+			}
+			if line == want {
+				return true
+			}
+		case <-timer.C:
+			return false
+		}
+	}
+}
+
+func TestAgentMentionCreatesDurableRunAndJob(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+
+	resp, body := alice.do(http.MethodPost, "/api/v1/agents", map[string]any{
+		"username": "research-agent", "display_name": "Research Agent",
+		"provider": "openrouter", "model": "test/model",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create agent: %d %s", resp.StatusCode, body)
+	}
+	agent := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/spaces/general/agents", map[string]any{
+		"agent_id": agent.ID, "enabled": true,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("assign agent: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/spaces/general/posts", map[string]any{
+		"content": "@research-agent please summarise the stream",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post mention: %d %s", resp.StatusCode, body)
+	}
+	post := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+
+	var runCount, jobCount int
+	if err := h.store.DB().QueryRow(`SELECT COUNT(*) FROM agent_runs WHERE trigger_post_id = ? AND status = 'queued'`, post.ID).Scan(&runCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.DB().QueryRow(`SELECT COUNT(*) FROM jobs WHERE type = 'agent.run' AND status = 'queued'`).Scan(&jobCount); err != nil {
+		t.Fatal(err)
+	}
+	if runCount != 1 || jobCount != 1 {
+		t.Fatalf("expected one queued run and job, got run=%d job=%d", runCount, jobCount)
+	}
+}
+
+func TestVaultRevisionConcurrency(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	fp := strings.Repeat("D", 40)
+	resp, body := alice.do(http.MethodPost, "/api/v1/keys", map[string]any{
+		"fingerprint":        fp,
+		"public_key_armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n" + strings.Repeat("x", 80) + "\n-----END PGP PUBLIC KEY BLOCK-----",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("key: %d %s", resp.StatusCode, body)
+	}
+	resp, body = alice.do(http.MethodPost, "/api/v1/spaces/general/vault/notes", map[string]any{
+		"encrypted_payload": "-----BEGIN PGP MESSAGE-----\n\nv1",
+		"recipients":        []string{fp},
+		"metadata":          map[string]any{"version": 1},
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	note := decode[struct {
+		ID              string `json:"id"`
+		CurrentRevision int    `json:"current_revision"`
+	}](t, body)
+	if note.CurrentRevision != 1 {
+		t.Fatalf("expected revision 1, got %d", note.CurrentRevision)
+	}
+
+	update := map[string]any{
+		"encrypted_payload": "-----BEGIN PGP MESSAGE-----\n\nv2",
+		"recipients":        []string{fp},
+		"base_revision":     99,
+	}
+	resp, body = alice.do(http.MethodPut, "/api/v1/vault/notes/"+note.ID, update)
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("stale revision: got %d %s", resp.StatusCode, body)
+	}
+
+	update["base_revision"] = 1
+	resp, body = alice.do(http.MethodPut, "/api/v1/vault/notes/"+note.ID, update)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("update: %d %s", resp.StatusCode, body)
+	}
+	updated := decode[struct {
+		CurrentRevision int `json:"current_revision"`
+	}](t, body)
+	if updated.CurrentRevision != 2 {
+		t.Fatalf("expected revision 2, got %d", updated.CurrentRevision)
+	}
+}
+
+func TestPinWatchAndTaskToggle(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+
+	resp, body := alice.do(http.MethodPost, "/api/v1/spaces/general/posts", map[string]any{
+		"content": "- [ ] first\n- [ ] second",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	}
+	post := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+
+	// Toggle the second task item.
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/tasks/1/toggle", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("toggle: %d %s", resp.StatusCode, body)
+	}
+	updated := decode[struct {
+		Content string `json:"content"`
+	}](t, body)
+	if updated.Content != "- [ ] first\n- [x] second" {
+		t.Fatalf("unexpected content: %q", updated.Content)
+	}
+
+	// Pin and list pinned posts.
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/pin", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("pin: %d %s", resp.StatusCode, body)
+	}
+	resp, body = alice.do(http.MethodGet, "/api/v1/spaces/general/pinned", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("pinned list: %d %s", resp.StatusCode, body)
+	}
+	page := decode[struct {
+		Items []struct {
+			ID       string `json:"id"`
+			PinnedAt string `json:"pinned_at"`
+		} `json:"items"`
+	}](t, body)
+	if len(page.Items) != 1 || page.Items[0].ID != post.ID || page.Items[0].PinnedAt == "" {
+		t.Fatalf("unexpected pinned page: %s", body)
+	}
+
+	// Watch the thread; GET /posts/:id exposes the watching flag.
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/watch", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("watch: %d %s", resp.StatusCode, body)
+	}
+	resp, body = alice.do(http.MethodGet, "/api/v1/posts/"+post.ID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("thread: %d %s", resp.StatusCode, body)
+	}
+	thread := decode[struct {
+		Watching bool `json:"watching"`
+	}](t, body)
+	if !thread.Watching {
+		t.Fatal("thread should be watched")
+	}
+
+	resp, body = alice.do(http.MethodDelete, "/api/v1/posts/"+post.ID+"/pin", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unpin: %d %s", resp.StatusCode, body)
+	}
+	resp, body = alice.do(http.MethodDelete, "/api/v1/posts/"+post.ID+"/watch", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unwatch: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestAgentMentionAutoAssignsOnFirstMention(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	resp, body := alice.do(http.MethodPost, "/api/v1/agents", map[string]any{
+		"username": "helper-agent", "display_name": "Helper", "model": "test/model",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("agent: %d %s", resp.StatusCode, body)
+	}
+	// No POST /spaces/general/agents on purpose.
+	resp, body = alice.do(http.MethodPost, "/api/v1/spaces/general/posts", map[string]any{
+		"content": "@helper-agent ping",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	}
+	post := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+	var runs, assigned int
+	if err := h.store.DB().QueryRow(`SELECT COUNT(*) FROM agent_runs WHERE trigger_post_id = ?`, post.ID).Scan(&runs); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.DB().QueryRow(`SELECT COUNT(*) FROM space_agents WHERE space_id = (SELECT id FROM spaces WHERE slug='general')`).Scan(&assigned); err != nil {
+		t.Fatal(err)
+	}
+	if runs != 1 || assigned != 1 {
+		t.Fatalf("expected auto-assignment and one run, got runs=%d assigned=%d", runs, assigned)
+	}
+}
+
+func TestRetryFailedAgentRun(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	resp, body := alice.do(http.MethodPost, "/api/v1/agents", map[string]any{
+		"username": "retry-agent", "display_name": "Retry", "model": "test/model",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("agent: %d %s", resp.StatusCode, body)
+	}
+	agent := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+	space, err := h.store.SpaceBySlug(context.Background(), "general", aliceUserID(t, h, alice))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := h.store.CreateRun(context.Background(), agent.ID, space.ID, nil, nil, "try again", 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.FinishRun(context.Background(), run.ID, "failed", "", "", "provider error", 1, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = alice.do(http.MethodPost, "/api/v1/agent-runs/"+run.ID+"/retry", nil)
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("retry: %d %s", resp.StatusCode, body)
+	}
+	retry := decode[struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}](t, body)
+	if retry.ID == run.ID || retry.Status != "queued" {
+		t.Fatalf("unexpected retry run: %+v", retry)
+	}
+}
+
+func aliceUserID(t *testing.T, h *harness, c *client) string {
+	t.Helper()
+	resp, body := c.do(http.MethodGet, "/api/v1/auth/me", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("me: %d %s", resp.StatusCode, body)
+	}
+	me := decode[struct {
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
+	}](t, body)
+	return me.User.ID
+}
+
+func TestEncryptedPostSecret(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	bob := h.user("bob@example.com")
+	fp := strings.Repeat("E", 40)
+	resp, body := alice.do(http.MethodPost, "/api/v1/keys", map[string]any{
+		"fingerprint":        fp,
+		"public_key_armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n" + strings.Repeat("x", 80) + "\n-----END PGP PUBLIC KEY BLOCK-----",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("key: %d %s", resp.StatusCode, body)
+	}
+	resp, body = alice.do(http.MethodPost, "/api/v1/spaces/general/posts", map[string]any{"content": "post with secret"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	}
+	post := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/secrets", map[string]any{
+		"encrypted_payload": "-----BEGIN PGP MESSAGE-----\n\nciphertext",
+		"recipients":        []string{fp},
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("secret: %d %s", resp.StatusCode, body)
+	}
+	secret := decode[struct {
+		ID      string `json:"id"`
+		Payload string `json:"encrypted_payload"`
+	}](t, body)
+	if secret.ID == "" || !strings.Contains(secret.Payload, "PGP MESSAGE") {
+		t.Fatalf("bad secret response: %s", body)
+	}
+
+	// Metadata is included in the post, ciphertext is not.
+	resp, body = alice.do(http.MethodGet, "/api/v1/posts/"+post.ID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("thread: %d %s", resp.StatusCode, body)
+	}
+	thread := decode[struct {
+		Post struct {
+			Secrets []struct {
+				ID             string `json:"id"`
+				RecipientCount int    `json:"recipient_count"`
+				Payload        string `json:"encrypted_payload"`
+			} `json:"secrets"`
+		} `json:"post"`
+	}](t, body)
+	if len(thread.Post.Secrets) != 1 || thread.Post.Secrets[0].ID != secret.ID ||
+		thread.Post.Secrets[0].RecipientCount != 1 || thread.Post.Secrets[0].Payload != "" {
+		t.Fatalf("unexpected secret metadata: %s", body)
+	}
+
+	// Non-members cannot fetch ciphertext.
+	resp, _ = bob.do(http.MethodGet, "/api/v1/secrets/"+secret.ID, nil)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-member secret read: got %d", resp.StatusCode)
+	}
+
+	resp, _ = alice.do(http.MethodGet, "/api/v1/secrets/"+secret.ID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("member secret read: got %d", resp.StatusCode)
+	}
+	resp, _ = alice.do(http.MethodDelete, "/api/v1/secrets/"+secret.ID, nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete secret: got %d", resp.StatusCode)
+	}
+}
+
+func TestAttachMediaToExistingPost(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	aliceID := aliceUserID(t, h, alice)
+	resp, body := alice.do(http.MethodPost, "/api/v1/spaces/general/posts", map[string]any{"content": "attach later"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	}
+	post := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+
+	att, err := h.store.CreateAttachment(context.Background(), aliceID, "media/test-attach.txt", "note.txt", "text/plain", 4, "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/attachments", map[string]any{
+		"attachment_ids": []string{att.ID},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("attach: %d %s", resp.StatusCode, body)
+	}
+	updated := decode[struct {
+		Attachments []struct {
+			ID string `json:"id"`
+		} `json:"attachments"`
+	}](t, body)
+	if len(updated.Attachments) != 1 || updated.Attachments[0].ID != att.ID {
+		t.Fatalf("attachment missing: %s", body)
+	}
+
+	resp, body = alice.do(http.MethodDelete, "/api/v1/posts/"+post.ID+"/attachments/"+att.ID, nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("detach: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestArchivePostHidesButKeepsThread(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	resp, body := alice.do(http.MethodPost, "/api/v1/spaces/general/posts", map[string]any{"content": "find me later"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	}
+	post := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/archive", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("archive: %d %s", resp.StatusCode, body)
+	}
+	archived := decode[struct {
+		ArchivedAt string `json:"archived_at"`
+	}](t, body)
+	if archived.ArchivedAt == "" {
+		t.Fatal("archived_at missing")
+	}
+
+	resp, body = alice.do(http.MethodGet, "/api/v1/spaces/general/posts", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("active list: %d %s", resp.StatusCode, body)
+	}
+	page := decode[struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}](t, body)
+	if len(page.Items) != 0 {
+		t.Fatalf("archived post leaked into active list: %s", body)
+	}
+
+	resp, body = alice.do(http.MethodGet, "/api/v1/spaces/general/posts?archived=1", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("archived list: %d %s", resp.StatusCode, body)
+	}
+	page = decode[struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}](t, body)
+	if len(page.Items) != 1 || page.Items[0].ID != post.ID {
+		t.Fatalf("archived list missing post: %s", body)
+	}
+
+	resp, _ = alice.do(http.MethodGet, "/api/v1/posts/"+post.ID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("archived thread should stay readable: %d", resp.StatusCode)
+	}
+	resp, _ = alice.do(http.MethodDelete, "/api/v1/posts/"+post.ID+"/archive", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("restore: %d", resp.StatusCode)
+	}
+}
+
+func TestSpaceReactionPalette(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	resp, body := alice.do(http.MethodPatch, "/api/v1/spaces/general", map[string]any{
+		"reaction_emojis": []string{"fire"},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("reactions patch: %d %s", resp.StatusCode, body)
+	}
+	space := decode[struct {
+		Reactions []string `json:"reaction_emojis"`
+	}](t, body)
+	if len(space.Reactions) != 1 || space.Reactions[0] != "fire" {
+		t.Fatalf("unexpected reactions: %s", body)
+	}
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/spaces/general/posts", map[string]any{"content": "react"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	}
+	post := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/reactions", map[string]any{"emoji": "heart"})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("disallowed reaction: got %d %s", resp.StatusCode, body)
+	}
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/reactions", map[string]any{"emoji": "fire"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("allowed reaction: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestAgentMCPSelectionAPI(t *testing.T) {
+	h := newHarness(t)
+	h.cfg.Agents.MCPServers = []config.MCPServerConfig{{
+		ID: "search", Name: "Search", URL: "https://search.example/mcp",
+	}}
+	alice := h.user("alice@example.com")
+	resp, body := alice.do(http.MethodGet, "/api/v1/mcp-servers", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("mcp servers: %d %s", resp.StatusCode, body)
+	}
+	servers := decode[struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}](t, body)
+	if len(servers.Items) != 1 || servers.Items[0].ID != "search" {
+		t.Fatalf("unexpected servers: %s", body)
+	}
+	resp, body = alice.do(http.MethodPost, "/api/v1/agents", map[string]any{
+		"username": "mcp-agent", "display_name": "MCP Agent", "model": "test/model",
+		"mcp_servers": []string{"search"},
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create agent: %d %s", resp.StatusCode, body)
+	}
+	agent := decode[struct {
+		MCPServers []string `json:"mcp_servers"`
+	}](t, body)
+	if len(agent.MCPServers) != 1 || agent.MCPServers[0] != "search" {
+		t.Fatalf("mcp selection missing: %s", body)
+	}
+	resp, body = alice.do(http.MethodPost, "/api/v1/agents", map[string]any{
+		"username": "bad-mcp", "display_name": "Bad", "model": "test/model",
+		"mcp_servers": []string{"nope"},
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown mcp server: got %d %s", resp.StatusCode, body)
+	}
+}

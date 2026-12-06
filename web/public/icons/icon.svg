@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#282A36"/>
+  <text x="248" y="338" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="300" font-weight="700" fill="#BD93F9" text-anchor="middle">r</text>
+  <circle cx="398" cy="330" r="24" fill="#50FA7B"/>
+</svg>

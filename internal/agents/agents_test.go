@@ -1,0 +1,338 @@
+package agents
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/worotyns/relay/internal/database"
+	"github.com/worotyns/relay/internal/events"
+	"github.com/worotyns/relay/internal/store"
+)
+
+func newTestStore(t *testing.T) *store.Store {
+	t.Helper()
+	dir := t.TempDir()
+	db, err := database.Open(filepath.Join(dir, "test.db"), true, 5000)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := database.Migrate(context.Background(), db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	return store.New(db)
+}
+
+type fixture struct {
+	admin *store.User
+	space *store.Space
+	agent *store.Agent
+	post  *store.Post
+}
+
+func newFixture(t *testing.T, st *store.Store, perms string) fixture {
+	t.Helper()
+	ctx := context.Background()
+	admin, err := st.CreateUser(ctx, "admin@example.com", "admin", "Admin", true)
+	if err != nil {
+		t.Fatalf("create admin: %v", err)
+	}
+	if err := st.EnsureDefaultSpaces(ctx, admin.ID); err != nil {
+		t.Fatalf("spaces: %v", err)
+	}
+	sp, err := st.SpaceBySlug(ctx, "general", admin.ID)
+	if err != nil {
+		t.Fatalf("space: %v", err)
+	}
+	agent, err := st.CreateAgent(ctx, "bot", "Bot", "openrouter", "test/model", "Be useful.", "{}")
+	if err != nil {
+		t.Fatalf("agent: %v", err)
+	}
+	if err := st.SetSpaceAgent(ctx, sp.ID, agent.ID, true, perms); err != nil {
+		t.Fatalf("assign agent: %v", err)
+	}
+	post, err := st.CreatePost(ctx, store.CreatePostInput{
+		SpaceID: sp.ID, AuthorID: admin.ID, Content: "Hello agents", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	return fixture{admin: admin, space: sp, agent: agent, post: post}
+}
+
+func agentContext(f fixture) CallContext {
+	return CallContext{
+		ActorID:       f.agent.UserID,
+		IsAgent:       true,
+		AgentID:       f.agent.ID,
+		SpaceID:       f.space.ID,
+		AgentDepth:    0,
+		MaxAgentDepth: 2,
+	}
+}
+
+func TestSchemaValidation(t *testing.T) {
+	timeline, _ := Definition(ToolTimelineList)
+	if _, err := ValidateArguments(timeline.Parameters, json.RawMessage(`{"space_slug":"general","limit":5}`)); err != nil {
+		t.Fatalf("valid args rejected: %v", err)
+	}
+	if _, err := ValidateArguments(timeline.Parameters, json.RawMessage(`{"unknown":true}`)); err == nil {
+		t.Fatal("unknown field was accepted")
+	}
+	if _, err := ValidateArguments(timeline.Parameters, json.RawMessage(`{"limit":"five"}`)); err == nil {
+		t.Fatal("wrong type was accepted")
+	}
+	if _, err := ValidateArguments(timeline.Parameters, json.RawMessage(`{"limit":0}`)); err == nil {
+		t.Fatal("out-of-range integer was accepted")
+	}
+
+	postGet, _ := Definition(ToolPostGet)
+	if _, err := ValidateArguments(postGet.Parameters, json.RawMessage(`{}`)); err == nil {
+		t.Fatal("missing required field was accepted")
+	}
+	if _, err := ValidateArguments(postGet.Parameters, json.RawMessage(`{"post_id":"p1","include_comments":true}`)); err != nil {
+		t.Fatalf("valid post.get args rejected: %v", err)
+	}
+
+	commentCreate, _ := Definition(ToolCommentCreate)
+	if _, err := ValidateArguments(commentCreate.Parameters, json.RawMessage(`{"post_id":"p1","content":"hi","parent_id":null}`)); err != nil {
+		t.Fatalf("nullable parent rejected: %v", err)
+	}
+	if _, err := ValidateArguments(commentCreate.Parameters, json.RawMessage(`{"post_id":"p1","content":"hi","extra":"x"}`)); err == nil {
+		t.Fatal("comment.create unknown field was accepted")
+	}
+}
+
+func TestOpenAISchemaShape(t *testing.T) {
+	defs := OpenAI(Definitions())
+	if len(defs) != 10 {
+		t.Fatalf("expected 10 tools, got %d", len(defs))
+	}
+	seen := map[string]bool{}
+	for _, def := range defs {
+		if def.Type != "function" {
+			t.Fatalf("tool %s has type %q", def.Function.Name, def.Type)
+		}
+		if def.Function.Name == "" || def.Function.Description == "" {
+			t.Fatalf("tool is missing name or description: %+v", def)
+		}
+		if def.Function.Parameters["type"] != "object" {
+			t.Fatalf("tool %s parameters are not an object schema", def.Function.Name)
+		}
+		if def.Function.Parameters["additionalProperties"] != false {
+			t.Fatalf("tool %s does not reject unknown fields", def.Function.Name)
+		}
+		seen[def.Function.Name] = true
+	}
+	for _, name := range []string{
+		ToolTimelineList, ToolPostGet, ToolPostCreate, ToolCommentCreate,
+		ToolCommentsList, ToolSpacesList, ToolSpacesGet, ToolMentionsList, ToolAgentsList, ToolAgentsInvoke,
+	} {
+		if !seen[name] {
+			t.Fatalf("missing tool %s", name)
+		}
+	}
+}
+
+func TestResultShape(t *testing.T) {
+	okJSON, _ := json.Marshal(okResult(map[string]any{"items": []string{}}))
+	if string(okJSON) != `{"ok":true,"data":{"items":[]}}` {
+		t.Fatalf("unexpected ok result shape: %s", okJSON)
+	}
+	errJSON, _ := json.Marshal(failResult("forbidden", "No."))
+	if string(errJSON) != `{"ok":false,"error":{"code":"forbidden","message":"No."}}` {
+		t.Fatalf("unexpected error result shape: %s", errJSON)
+	}
+}
+
+func TestPermissionDenialUnassignedAgent(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	other, err := st.CreateAgent(context.Background(), "other", "Other", "openrouter", "test/model", "", "{}")
+	if err != nil {
+		t.Fatalf("create other agent: %v", err)
+	}
+	cc := agentContext(f)
+	cc.AgentID = other.ID
+	cc.ActorID = other.UserID
+
+	res := NewRegistry(st, nil).Execute(context.Background(), cc, ToolTimelineList, json.RawMessage(`{}`))
+	if res.OK || res.Error == nil || res.Error.Code != "forbidden" {
+		t.Fatalf("expected forbidden for unassigned agent, got %+v", res)
+	}
+}
+
+func TestDefaultAllowlistAndWriteDenial(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	reg := NewRegistry(st, nil)
+	ctx := context.Background()
+
+	// Defaults allow reads, post.create and comment.create.
+	res := reg.Execute(ctx, agentContext(f), ToolTimelineList, json.RawMessage(`{}`))
+	if !res.OK {
+		t.Fatalf("timeline read denied: %+v", res)
+	}
+	res = reg.Execute(ctx, agentContext(f), ToolCommentCreate,
+		json.RawMessage(`{"post_id":"`+f.post.ID+`","content":"hello"}`))
+	if !res.OK {
+		t.Fatalf("comment.create denied by default: %+v", res)
+	}
+
+	res = reg.Execute(ctx, agentContext(f), ToolPostCreate,
+		json.RawMessage(`{"space_slug":"general","content":"new post"}`))
+	if !res.OK {
+		t.Fatalf("post.create denied by default: %+v", res)
+	}
+
+	// Explicit allowlists replace the default set.
+	if err := st.SetSpaceAgent(ctx, f.space.ID, f.agent.ID, true, `{"allow":["relay.timeline.list"]}`); err != nil {
+		t.Fatalf("set perms: %v", err)
+	}
+	res = reg.Execute(ctx, agentContext(f), ToolCommentCreate,
+		json.RawMessage(`{"post_id":"`+f.post.ID+`","content":"blocked"}`))
+	if res.OK || res.Error == nil || res.Error.Code != "forbidden" {
+		t.Fatalf("expected allowlisted comment.create denial, got %+v", res)
+	}
+	res = reg.Execute(ctx, agentContext(f), ToolTimelineList, json.RawMessage(`{}`))
+	if !res.OK {
+		t.Fatalf("allowed timeline read denied: %+v", res)
+	}
+}
+
+func TestMalformedAllowlistFailsClosed(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, `{"allow":`)
+	res := NewRegistry(st, nil).Execute(context.Background(), agentContext(f), ToolTimelineList, json.RawMessage(`{}`))
+	if res.OK || res.Error == nil || res.Error.Code != "forbidden" {
+		t.Fatalf("expected malformed allowlist to fail closed, got %+v", res)
+	}
+}
+
+func TestHumanScopeAndMembership(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	ctx := context.Background()
+
+	outsider, err := st.CreateUser(ctx, "outsider@example.com", "outsider", "Outsider", false)
+	if err != nil {
+		t.Fatalf("outsider: %v", err)
+	}
+	human := CallContext{ActorID: outsider.ID, Scopes: []string{"comments:write"}, MaxAgentDepth: 2}
+
+	res := NewRegistry(st, nil).Execute(ctx, human, ToolCommentCreate,
+		json.RawMessage(`{"post_id":"`+f.post.ID+`","content":"nope"}`))
+	if res.OK || res.Error == nil || res.Error.Code != "forbidden" {
+		t.Fatalf("expected non-member write denial, got %+v", res)
+	}
+
+	if _, err := st.AddMember(ctx, f.space.ID, outsider.Username, "member"); err != nil {
+		t.Fatalf("add member: %v", err)
+	}
+	noScope := human
+	noScope.Scopes = nil
+	res = NewRegistry(st, nil).Execute(ctx, noScope, ToolCommentCreate,
+		json.RawMessage(`{"post_id":"`+f.post.ID+`","content":"nope"}`))
+	if res.OK || res.Error == nil || res.Error.Code != "forbidden" {
+		t.Fatalf("expected missing scope denial, got %+v", res)
+	}
+
+	res = NewRegistry(st, nil).Execute(ctx, human, ToolCommentCreate,
+		json.RawMessage(`{"post_id":"`+f.post.ID+`","content":"allowed"}`))
+	if !res.OK {
+		t.Fatalf("expected member write with scope to succeed, got %+v", res)
+	}
+}
+
+func TestAllowedToolsFiltersByScope(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	ctx := context.Background()
+
+	reg := NewRegistry(st, nil)
+	tools, err := reg.AllowedTools(ctx, CallContext{ActorID: f.admin.ID, Scopes: []string{"comments:write"}})
+	if err != nil {
+		t.Fatalf("allowed tools: %v", err)
+	}
+	names := map[string]bool{}
+	for _, tool := range tools {
+		names[tool.Name] = true
+	}
+	if !names[ToolTimelineList] || !names[ToolCommentCreate] {
+		t.Fatalf("expected read tools and comment.create, got %v", names)
+	}
+	if names[ToolPostCreate] {
+		t.Fatal("post.create appeared without posts:write")
+	}
+}
+
+func TestContextBuilder(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	ctx := context.Background()
+
+	// Create more comments than the context window allows.
+	for i := 0; i < 24; i++ {
+		if _, err := st.CreateComment(ctx, store.CreateCommentInput{
+			PostID: f.post.ID, AuthorID: f.admin.ID,
+			Content: "comment body", MaxAgentDepth: 2,
+		}); err != nil {
+			t.Fatalf("comment: %v", err)
+		}
+	}
+	if _, err := st.CreatePost(ctx, store.CreatePostInput{
+		SpaceID: f.space.ID, AuthorID: f.admin.ID, Content: "recent update", MaxAgentDepth: 2,
+	}); err != nil {
+		t.Fatalf("extra post: %v", err)
+	}
+
+	run := &store.AgentRun{
+		ID: "run-1", AgentID: f.agent.ID, SpaceID: f.space.ID,
+		TriggerPostID: &f.post.ID, Prompt: "Summarize the thread", Depth: 0,
+	}
+	prompt, err := NewContextBuilder(st).Build(ctx, f.agent, run)
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	if !strings.Contains(prompt.System, "Be useful.") {
+		t.Fatal("system prompt missing agent system prompt")
+	}
+	if !strings.Contains(prompt.System, "general") {
+		t.Fatal("system prompt missing space")
+	}
+	if !strings.Contains(strings.ToLower(prompt.System), "external content") {
+		t.Fatal("system prompt does not warn about external content")
+	}
+	if !strings.Contains(prompt.System, "untrusted") {
+		t.Fatal("system prompt does not delimit untrusted content")
+	}
+	if !strings.Contains(prompt.System, "recent update") {
+		t.Fatal("recent posts missing from context")
+	}
+	if !strings.Contains(prompt.User, "Summarize the thread") {
+		t.Fatal("user prompt missing invocation prompt")
+	}
+	if !strings.Contains(prompt.User, "Hello agents") {
+		t.Fatal("user prompt missing triggering post")
+	}
+	if got := strings.Count(prompt.System, "[comment "); got > maxThreadComments {
+		t.Fatalf("thread not bounded: %d comments", got)
+	}
+	if strings.Contains(strings.ToLower(prompt.System), "vault_note") {
+		t.Fatal("vault content leaked into context")
+	}
+}
+
+func TestRegistryEventsOnWrite(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	reg := NewRegistry(st, events.NewService(st, events.NewHub(), nil))
+	res := reg.Execute(context.Background(), agentContext(f), ToolCommentCreate,
+		json.RawMessage(`{"post_id":"`+f.post.ID+`","content":"evented"}`))
+	if !res.OK {
+		t.Fatalf("comment create failed: %+v", res)
+	}
+}
