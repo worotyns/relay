@@ -3,8 +3,9 @@
 #   podman compose down
 #
 # This is the development/standalone profile: local filesystem storage, no SMTP,
-# magic links printed to the container log. Litestream is NOT part of this compose
-# file; replication is a Fly.io deployment concern (see docs/11-deployment.md).
+# magic links printed to the container log. Litestream still runs inside the
+# container with its local file replica under /data/backups; S3 replication is a
+# Fly.io deployment concern (see docs/11-deployment.md).
 services:
   relay:
     build:

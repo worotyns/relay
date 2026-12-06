@@ -27,6 +27,8 @@ shared OpenPGP Vault that the server can never read.
   triggering post/comment. Ask an agent for spend or failure statistics.
 - **Email.** Inbound IMAP/POP3 routing to Spaces, SMTP replies, email-only guests and a
   manual `/mail` card.
+- **Backups by default.** Litestream runs a local file replica (or S3/Tigris when
+  configured), and the app writes periodic `VACUUM INTO` snapshots to `/data/backups`.
 - **Tiny deployment.** One Go process, one Fly volume, two private Tigris buckets.
 
 Read the full product and technical documentation in [`docs/`](docs/00-overview.md), and

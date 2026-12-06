@@ -159,7 +159,8 @@ type MailOutboundConfig struct {
 }
 
 type BackupsConfig struct {
-	Keep int `yaml:"keep"`
+	Keep            int `yaml:"keep"`
+	IntervalMinutes int `yaml:"interval_minutes"`
 }
 
 type LogConfig struct {
@@ -222,7 +223,7 @@ func Defaults() *Config {
 			Outbound:        MailOutboundConfig{Enabled: true},
 			MaxMessageBytes: 10 << 20,
 		},
-		Backups: BackupsConfig{Keep: 14},
+		Backups: BackupsConfig{Keep: 14, IntervalMinutes: 60},
 		Log:     LogConfig{Level: "info", Format: "json"},
 		DataDir: dataDir,
 	}

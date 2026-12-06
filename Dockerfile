@@ -63,10 +63,11 @@ RUN set -eu; \
 WORKDIR /app
 COPY --from=build /out/relay /app/relay
 COPY litestream.yml /etc/litestream.yml
+COPY litestream-local.yml /etc/litestream-local.yml
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY scripts/litestream-restore-test.sh /usr/local/bin/litestream-restore-test
 RUN chmod 0755 /app/relay /usr/local/bin/docker-entrypoint.sh /usr/local/bin/litestream-restore-test; \
-    chmod 0644 /etc/litestream.yml
+    chmod 0644 /etc/litestream.yml /etc/litestream-local.yml
 
 EXPOSE 8080
 

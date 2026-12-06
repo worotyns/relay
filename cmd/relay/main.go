@@ -221,6 +221,9 @@ func runServer() error {
 
 	cleanup := jobs.NewCleanup(st, med, log, time.Duration(cfg.Workers.CleanupIntervalMinutes)*time.Minute)
 	go cleanup.Run(ctx)
+	backups := jobs.NewBackup(st, log, filepath.Join(cfg.DataDir, "backups"),
+		time.Duration(cfg.Backups.IntervalMinutes)*time.Minute, cfg.Backups.Keep)
+	go backups.Run(ctx)
 	agentWorker := agentruntime.New(cfg, st, ev, log)
 	go agentWorker.Run(ctx)
 	if cfg.Mail.Enabled {
@@ -514,18 +517,25 @@ func cmdDoctor() int {
 		check("push keys", nil)
 	}
 
-	if os.Getenv("LITESTREAM_BUCKET") != "" {
-		path := os.Getenv("LITESTREAM_CONFIG")
-		if path == "" {
-			path = "/etc/litestream.yml"
+	litestreamPath := os.Getenv("LITESTREAM_CONFIG")
+	if litestreamPath == "" {
+		if _, err := os.Stat("/etc/litestream-local.yml"); err == nil {
+			litestreamPath = "/etc/litestream-local.yml"
 		}
-		if _, err := os.Stat(path); err != nil {
-			check("litestream", fmt.Errorf("config %s: %w", path, err))
+	}
+	if litestreamPath == "" && os.Getenv("LITESTREAM_BUCKET") != "" {
+		litestreamPath = "/etc/litestream.yml"
+	}
+	if litestreamPath != "" {
+		if _, err := os.Stat(litestreamPath); err != nil {
+			check("litestream", fmt.Errorf("config %s: %w", litestreamPath, err))
+		} else if os.Getenv("LITESTREAM_BUCKET") != "" {
+			fmt.Printf("litestream:     s3 configured (%s; local snapshots run in-process)\n", litestreamPath)
 		} else {
-			fmt.Printf("litestream:     configured (%s; replication is verified by the supervisor)\n", path)
+			fmt.Printf("litestream:     local replica configured (%s; verified by the supervisor)\n", litestreamPath)
 		}
 	} else {
-		fmt.Println("litestream:     not configured")
+		fmt.Println("litestream:     not configured (container images always run the local replica)")
 	}
 	if failed {
 		return 1

@@ -65,9 +65,15 @@ model.
 
 ## Backups
 
-- Litestream replicates continuously; that is not a substitute for retention.
-- `relay backup` uses `VACUUM INTO` for a consistent snapshot, writes
-  `/data/backups/relay-<timestamp>.db`, prunes older than `backups.keep` (default 14).
+- Without `LITESTREAM_BUCKET`, Litestream continuously replicates to the local file
+  replica at `/data/backups/litestream` (72h retention). With a bucket, it replicates
+  to S3/Tigris instead (v0.5 supports one replica per database).
+- Independently, the app runs `VACUUM INTO` every `backups.interval_minutes` (default
+  60), writes `/data/backups/relay-<timestamp>.db` and prunes older than
+  `backups.keep` (default 14). `relay backup` runs the same snapshot on demand.
+- The local snapshots and local Litestream replica share the volume: they protect
+  against a damaged database file, not against losing the volume. Only S3/Tigris is
+  off-site.
 - Uploads live in Tigris: enable bucket versioning + lifecycle retention.
 - Test a restore quarterly: restore to a temp path, run migrations, count rows.
 

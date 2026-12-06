@@ -102,6 +102,7 @@ media:
 
 backups:
   keep: 14
+  interval_minutes: 60
 
 log:
   level: info

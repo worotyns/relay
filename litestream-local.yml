@@ -1,0 +1,10 @@
+# Local file replica, used when LITESTREAM_BUCKET is not configured.
+# It lives on the same volume as the database: it protects against a
+# damaged/truncated database file, but not against losing the volume itself.
+dbs:
+  - path: /data/relay.db
+    replica:
+      type: file
+      path: /data/backups/litestream
+      retention: 72h
+      sync-interval: 1s

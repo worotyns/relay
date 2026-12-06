@@ -1,3 +1,5 @@
+# S3/Tigris replica. Used only when LITESTREAM_BUCKET is set. Without a bucket,
+# the entrypoint uses litestream-local.yml instead.
 dbs:
   - path: /data/relay.db
     replica:

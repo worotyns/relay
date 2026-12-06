@@ -1,7 +1,8 @@
 # Fly.io deployment
 
 Default target: one Fly Machine, one volume, one SQLite database, two private Tigris
-buckets (uploads, backups). Litestream supervises the app and replicates SQLite.
+buckets (uploads, backups). Litestream supervises the app and always keeps a local file
+replica; S3/Tigris replication is added when `LITESTREAM_BUCKET` is configured.
 
 ## Files
 
@@ -9,7 +10,8 @@ buckets (uploads, backups). Litestream supervises the app and replicates SQLite.
 fly.toml
 Dockerfile
 docker-entrypoint.sh
-litestream.yml
+litestream.yml        # S3 replica (used when LITESTREAM_BUCKET is set)
+litestream-local.yml  # local file replica (used when no bucket is set)
 configs/fly.example.yaml
 ```
 
@@ -107,10 +109,10 @@ fly secrets set \
 Multi-stage:
 
 1. `node:24-alpine` builds the Vite app.
-2. `golang:1.25-alpine` builds the Go binary with `-trimpath -ldflags="-s -w"` and
+2. `golang:1.26-alpine` builds the Go binary with `-trimpath -ldflags="-s -w"` and
    embeds `web/dist`.
-3. Runtime `alpine` (or `gcr.io/distroless/static`) with the binary, CA certs,
-   `litestream` (pinned release, e.g. **v0.5.9**), `litestream.yml`, entrypoint.
+3. Runtime `alpine` with the binary, CA certs, `litestream` (pinned release, e.g.
+   **v0.5.9**), the Litestream configs and the entrypoint.
 
 Pin the Litestream release and verify the config syntax against it:
 
@@ -121,7 +123,26 @@ litestream restore -help
 
 ## Litestream config
 
+Litestream v0.5 allows one replica per database, so Relay picks one:
+
+- without `LITESTREAM_BUCKET`: `/etc/litestream-local.yml` replicates continuously to
+  `/data/backups/litestream` (same volume, 72h retention);
+- with `LITESTREAM_BUCKET`: `/etc/litestream.yml` replicates continuously to
+  S3/Tigris.
+
 ```yaml
+# /etc/litestream-local.yml (no bucket)
+dbs:
+  - path: /data/relay.db
+    replica:
+      type: file
+      path: /data/backups/litestream
+      retention: 72h
+      sync-interval: 1s
+```
+
+```yaml
+# /etc/litestream.yml (bucket configured)
 dbs:
   - path: /data/relay.db
     replica:
@@ -135,22 +156,29 @@ dbs:
       sync-interval: 1s
 ```
 
+The local file replica protects against a damaged/truncated database file, but **not**
+against losing the volume; S3 is the off-site copy. Independently of Litestream, the
+app writes a consistent `VACUUM INTO` snapshot to `/data/backups/relay-<timestamp>.db`
+every `backups.interval_minutes` (default 60) and keeps `backups.keep` files (default
+14). That snapshot is the local copy when S3 replication is enabled.
+
 ## Startup sequence
 
 `docker-entrypoint.sh`:
 
-1. Create `/data`, `/data/uploads`, `/data/backups`.
+1. Create `/data`, `/data/uploads`, `/data/backups` and `/data/backups/litestream`.
 2. Verify required env (fail fast with a readable message).
 3. If `/data/relay.db` is missing:
-   `litestream restore -if-db-not-exists -if-replica-exists -config /etc/litestream.yml /data/relay.db`
+   - with `LITESTREAM_BUCKET`, restore from the S3 replica;
+   - without a bucket, restore from the local file replica;
+   - if the selected replica has no data, start with a fresh database.
 4. Run `relay migrate` (idempotent) only when a local database exists after restore.
-5. `exec litestream replicate -config /etc/litestream.yml -exec /app/relay`
+5. `exec litestream replicate -config "$LITESTREAM_CONFIG" -exec /app/relay`
    (Litestream supervises the app; the app does **not** replicate itself).
 6. Litestream forwards SIGTERM; Relay drains HTTP, stops workers, checkpoints WAL.
 
-Important: when no replica exists, step 3 exits 0 and the app initializes a fresh
-database via migrations. When the volume is lost but the replica exists, the database is
-restored before the app starts.
+`LITESTREAM_CONFIG` points at `/etc/litestream-local.yml` without a bucket and at
+`/etc/litestream.yml` with one; `relay doctor` uses the same variable.
 
 ## Deploy
 
@@ -186,16 +214,21 @@ on it.
 ## Verify replication
 
 ```bash
+# No bucket: local file replica
+fly ssh console -C "litestream snapshots -config /etc/litestream-local.yml /data/relay.db"
+fly ssh console -C "litestream generations -config /etc/litestream-local.yml /data/relay.db"
+
+# Bucket configured: S3 replica
 fly ssh console -C "litestream snapshots -config /etc/litestream.yml /data/relay.db"
-fly ssh console -C "litestream generations -config /etc/litestream.yml /data/relay.db"
 ```
 
-Then test a restore into a temp path:
+Then test a restore into a temp path. `litestream-restore-test` uses the local replica by
+default and the S3 replica when `LITESTREAM_BUCKET` is set:
 
 ```bash
-fly ssh console -C "litestream restore -o /data/restore-test.db -config /etc/litestream.yml /data/relay.db"
-fly ssh console -C "sqlite3 /data/restore-test.db 'select count(*) from posts;'"
-fly ssh console -C "rm /data/restore-test.db"
+fly ssh console -C "litestream-restore-test"
+# or force a config:
+fly ssh console -C "LITESTREAM_RESTORE_CONFIG=/etc/litestream-local.yml litestream-restore-test"
 ```
 
 ## Recovery scenarios
@@ -203,8 +236,9 @@ fly ssh console -C "rm /data/restore-test.db"
 | Scenario | Action |
 |---|---|
 | Machine restart | Volume persists; entrypoint finds DB, migrations no-op, replicate resumes |
-| Missing local DB on existing volume | restore from latest replica, then migrate |
-| Volume lost | create a new volume; deploy; entrypoint restores latest replica |
+| Damaged/truncated DB file | restore the latest `/data/backups/relay-*.db` snapshot (or the Litestream replica) into place, then migrate |
+| Missing local DB on existing volume | restore from S3 when configured, otherwise from the local replica, then migrate |
+| Volume lost | create a new volume; deploy; entrypoint restores from S3 |
 | Interrupted deploy | Fly keeps the old machine until the new one is healthy; check `fly releases` |
 | Failed replication | `/readyz` stays green (transient provider failure must not restart the app); check diagnostics and Litestream logs |
 
