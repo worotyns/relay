@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Code2, Database, FileText, GitBranch, ListTodo, LockKeyhole, Mail, Minus, Paperclip, Send, Table2, X } from 'lucide-react'
+import { Database, FileText, LockKeyhole, Paperclip, Send, X } from 'lucide-react'
 import { api, ApiError, collectionsApi, errorMessage } from '../lib/api'
 import { artifactReference, detectArtifactToken, filterArtifacts } from '../lib/artifactAutocomplete'
 import { collectionReference, detectCollectionToken, filterCollections } from '../lib/collectionAutocomplete'
@@ -12,6 +12,7 @@ import { useOnline } from '../lib/useOnline'
 import { useUI } from '../app/UIContext'
 import { SecretDialog, type StagedSecret } from './SecretDialog'
 import { MailComposerDialog } from './MailComposerDialog'
+import { SLASH_COMMANDS } from '../lib/slashCommands'
 
 const MAX_CHARS = 20_000
 const MAX_ATTACHMENTS = 10
@@ -30,22 +31,7 @@ interface Mentionable {
   kind: 'human' | 'agent' | 'guest'
 }
 
-interface SlashCommand {
-  name: string
-  label: string
-  hint: string
-  icon: typeof ListTodo
-  insert: string
-}
 
-const SLASH_COMMANDS: SlashCommand[] = [
-  { name: 'todo', label: 'todo item', hint: '- [ ] task', icon: ListTodo, insert: '- [ ] ' },
-  { name: 'code', label: 'code block', hint: '```', icon: Code2, insert: '```\n\n```' },
-  { name: 'mermaid', label: 'mermaid diagram', hint: 'flowchart', icon: GitBranch, insert: '```mermaid\nflowchart LR\n  idea --> ship\n```' },
-  { name: 'table', label: 'table', hint: '| a | b |', icon: Table2, insert: '| column | column |\n| --- | --- |\n| value | value |' },
-  { name: 'mail', label: 'send email', hint: 'to, subject, body', icon: Mail, insert: '' },
-  { name: 'divider', label: 'divider', hint: '---', icon: Minus, insert: '---' },
-]
 
 function detectSuggestion(text: string, caret: number): Suggestion | null {
   const before = text.slice(0, caret)
@@ -637,7 +623,7 @@ export function Composer({ space, placeholder, autoFocus, onPosted }: ComposerPr
       />
       <MailComposerDialog
         open={mailOpen}
-        space={space}
+        spaceSlug={space.slug}
         onClose={() => setMailOpen(false)}
         onSent={() => void queryClient.invalidateQueries({ queryKey: ['posts'] })}
       />

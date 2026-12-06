@@ -4,8 +4,10 @@ import { Database, FileText, Send, X } from 'lucide-react'
 import { api, collectionsApi, errorMessage } from '../lib/api'
 import { artifactReference, detectArtifactToken, filterArtifacts } from '../lib/artifactAutocomplete'
 import { collectionReference, detectCollectionToken, filterCollections } from '../lib/collectionAutocomplete'
+import { SLASH_COMMANDS } from '../lib/slashCommands'
 import type { Artifact, Comment, Member, Page, SpaceAgent } from '../lib/types'
 import { cn } from '../lib/utils'
+import { MailComposerDialog } from './MailComposerDialog'
 
 const MAX_COMMENT = 10_000
 
@@ -23,7 +25,7 @@ interface CommentComposerProps {
   bleed?: boolean
 }
 
-type SuggestionKind = 'mention' | 'artifact' | 'collection'
+type SuggestionKind = 'mention' | 'artifact' | 'collection' | 'command'
 
 interface Suggestion {
   kind: SuggestionKind
@@ -53,6 +55,15 @@ function detectSuggestion(text: string, caret: number): Suggestion | null {
   if (artifact) return { kind: 'artifact', ...artifact }
   const collection = detectCollectionToken(text, caret)
   if (collection) return { kind: 'collection', ...collection }
+  const command = /(?:^|\n)\/([a-z-]*)$/.exec(before)
+  if (command) {
+    return {
+      kind: 'command',
+      query: command[1].toLowerCase(),
+      start: caret - command[1].length - 1,
+      end: caret,
+    }
+  }
   return null
 }
 
@@ -73,6 +84,7 @@ export function CommentComposer({
   const [error, setError] = useState<string | null>(null)
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null)
   const [active, setActive] = useState(0)
+  const [mailOpen, setMailOpen] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const prefilled = useRef<string | null>(null)
 
@@ -132,12 +144,19 @@ export function CommentComposer({
     return filterCollections(collectionsQuery.data?.items ?? [], suggestion.query)
   }, [collectionsQuery.data, suggestion])
 
+  const commandOptions = useMemo(() => {
+    if (suggestion?.kind !== 'command') return []
+    return SLASH_COMMANDS.filter((cmd) => !suggestion.query || cmd.name.startsWith(suggestion.query))
+  }, [suggestion])
+
   const optionCount =
     suggestion?.kind === 'mention'
       ? mentionOptions.length
       : suggestion?.kind === 'artifact'
         ? artifactOptions.length
-        : collectionOptions.length
+        : suggestion?.kind === 'collection'
+          ? collectionOptions.length
+          : commandOptions.length
 
   useEffect(() => {
     setActive(0)
@@ -215,10 +234,19 @@ export function CommentComposer({
       const artifact = artifactOptions[index]
       if (!artifact) return
       replaceRange(suggestion.start, suggestion.end, artifactReference(artifact.slug))
-    } else {
+    } else if (suggestion.kind === 'collection') {
       const collection = collectionOptions[index]
       if (!collection) return
       replaceRange(suggestion.start, suggestion.end, collectionReference(collection.slug))
+    } else {
+      const command = commandOptions[index]
+      if (!command) return
+      if (command.name === 'mail') {
+        replaceRange(suggestion.start, suggestion.end, '')
+        setMailOpen(true)
+        return
+      }
+      replaceRange(suggestion.start, suggestion.end, command.insert)
     }
   }
 
@@ -304,7 +332,9 @@ export function CommentComposer({
               ? 'Mentions'
               : suggestion.kind === 'artifact'
                 ? 'Artifacts'
-                : 'Collections'
+                : suggestion.kind === 'collection'
+                  ? 'Collections'
+                  : 'Commands'
           }
         >
           <div className="composer-suggest-head">
@@ -348,31 +378,52 @@ export function CommentComposer({
                     <span className="ml-auto truncate text-[10px] text-faint">{artifact.title}</span>
                   </button>
                 ))
-              : collectionOptions.map((collection, index) => (
-                  <button
-                    type="button"
-                    key={collection.id}
-                    role="option"
-                    aria-selected={index === active}
-                    className={cn('composer-suggest-item', index === active && 'active')}
-                    onMouseDown={(event) => {
-                      event.preventDefault()
-                      choose(index)
-                    }}
-                  >
-                    <Database size={12} className="text-cyan" />
-                    <span className="text-fg">%{collection.slug}</span>
-                    <span className="ml-auto truncate text-[10px] text-faint">
-                      {collection.name} · {collection.item_count} items
-                    </span>
-                  </button>
-                ))}
+              : suggestion.kind === 'collection'
+                ? collectionOptions.map((collection, index) => (
+                    <button
+                      type="button"
+                      key={collection.id}
+                      role="option"
+                      aria-selected={index === active}
+                      className={cn('composer-suggest-item', index === active && 'active')}
+                      onMouseDown={(event) => {
+                        event.preventDefault()
+                        choose(index)
+                      }}
+                    >
+                      <Database size={12} className="text-cyan" />
+                      <span className="text-fg">%{collection.slug}</span>
+                      <span className="ml-auto truncate text-[10px] text-faint">
+                        {collection.name} · {collection.item_count} items
+                      </span>
+                    </button>
+                  ))
+                : commandOptions.map((command, index) => {
+                    const Icon = command.icon
+                    return (
+                      <button
+                        type="button"
+                        key={command.name}
+                        role="option"
+                        aria-selected={index === active}
+                        className={cn('composer-suggest-item', index === active && 'active')}
+                        onMouseDown={(event) => {
+                          event.preventDefault()
+                          choose(index)
+                        }}
+                      >
+                        <Icon size={12} className="text-cyan" />
+                        <span className="text-fg">/{command.name}</span>
+                        <span className="ml-auto truncate text-[10px] text-faint">{command.label}</span>
+                      </button>
+                    )
+                  })}
         </div>
       )}
       {error && <div className="mt-1 text-[10.5px] text-red">{error}</div>}
       <div className="composer-bar">
         <span className="composer-hint" id={`thread-hint-${postId}`}>
-          @ · $ · % · ⌘↵ reply
+          @ · $ · % · / · ⌘↵ reply
         </span>
         <span className="spacer" />
         {content.length > MAX_COMMENT - 1000 && (
@@ -390,6 +441,17 @@ export function CommentComposer({
           {busy ? 'replying…' : 'reply'}
         </button>
       </div>
+      <MailComposerDialog
+        open={mailOpen}
+        spaceSlug={spaceSlug}
+        postId={postId}
+        parentId={target?.id}
+        onClose={() => setMailOpen(false)}
+        onSent={() => {
+          void queryClient.invalidateQueries({ queryKey: ['thread', postId] })
+          void queryClient.invalidateQueries({ queryKey: ['posts'] })
+        }}
+      />
     </div>
   )
 }

@@ -20,6 +20,7 @@ func (s *Server) handleSendMail(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		SpaceSlug string   `json:"space_slug"`
 		PostID    string   `json:"post_id"`
+		ParentID  *string  `json:"parent_id"`
 		To        []string `json:"to"`
 		Cc        []string `json:"cc"`
 		Bcc       []string `json:"bcc"`
@@ -54,6 +55,10 @@ func (s *Server) handleSendMail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "validation_failed", err.Error())
 		return
 	}
+	if in.ParentID != nil && in.PostID == "" {
+		writeError(w, r, http.StatusBadRequest, "validation_failed", "parent_id requires post_id.")
+		return
+	}
 	if strings.TrimSpace(in.Subject) == "" || len(in.Subject) > 200 {
 		writeError(w, r, http.StatusBadRequest, "validation_failed", "Subject must be 1-200 characters.")
 		return
@@ -76,7 +81,8 @@ func (s *Server) handleSendMail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		comment, err := s.store.CreateComment(r.Context(), store.CreateCommentInput{
-			PostID: post.ID, AuthorID: u.ID, Content: in.Body, MaxAgentDepth: s.cfg.Agents.MaxAgentDepth,
+			PostID: post.ID, AuthorID: u.ID, ParentID: in.ParentID, Content: in.Body,
+			MaxAgentDepth: s.cfg.Agents.MaxAgentDepth,
 		})
 		if err != nil {
 			s.fail(w, r, err)

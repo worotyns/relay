@@ -3,12 +3,13 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Send } from 'lucide-react'
 import { useUI } from '../app/UIContext'
 import { api, errorMessage } from '../lib/api'
-import type { Space } from '../lib/types'
 import { Dialog } from './Dialog'
 
 interface MailComposerDialogProps {
   open: boolean
-  space: Space
+  spaceSlug: string
+  postId?: string
+  parentId?: string
   onClose: () => void
   onSent?: () => void
 }
@@ -20,7 +21,7 @@ function addresses(raw: string): string[] {
     .filter(Boolean)
 }
 
-export function MailComposerDialog({ open, space, onClose, onSent }: MailComposerDialogProps) {
+export function MailComposerDialog({ open, spaceSlug, postId, parentId, onClose, onSent }: MailComposerDialogProps) {
   const queryClient = useQueryClient()
   const { toast } = useUI()
   const [to, setTo] = useState('')
@@ -46,7 +47,9 @@ export function MailComposerDialog({ open, space, onClose, onSent }: MailCompose
     setError(null)
     try {
       await api.post('/mail/send', {
-        space_slug: space.slug,
+        space_slug: spaceSlug,
+        post_id: postId,
+        parent_id: parentId,
         to: addresses(to),
         cc: addresses(cc),
         bcc: addresses(bcc),
@@ -70,7 +73,7 @@ export function MailComposerDialog({ open, space, onClose, onSent }: MailCompose
       open={open}
       onClose={onClose}
       title="Send email"
-      description={`Sends from Relay with Reply-To contact+${space.slug}; the thread stays in this Space.`}
+      description={`Sends from Relay with Reply-To contact+${spaceSlug}; the thread stays in this Space.`}
       size="wide"
     >
       <form onSubmit={send}>
