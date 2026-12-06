@@ -65,9 +65,9 @@ export function CommentItem({ comment, postId, parent, depth = 0, spaceSlug, onR
           >
             {() => (
               <>
-                <button type="button" role="menuitem" className="menu-item" onClick={() => onReply(parent)}>
+                <button type="button" role="menuitem" className="menu-item" onClick={() => onReply(comment)}>
                   <Reply size={13} />
-                  Reply in thread
+                  Reply to @{comment.author.username}
                 </button>
                 {canModify && (
                   <>

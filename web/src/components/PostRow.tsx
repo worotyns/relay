@@ -316,7 +316,7 @@ export function PostRow({
                 {onReply && (
                   <button type="button" role="menuitem" className="menu-item" onClick={onReply}>
                     <Reply size={13} />
-                    Reply
+                    Reply to thread
                   </button>
                 )}
                 {variant === 'stream' && onToggleExpand && (

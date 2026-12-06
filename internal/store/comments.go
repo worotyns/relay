@@ -44,10 +44,11 @@ func (s *Store) CreateComment(ctx context.Context, in CreateCommentInput) (*Comm
 	}
 	commentID := NewID()
 	err := s.Tx(ctx, func(tx *sql.Tx) error {
-		var spaceID, postAuthor string
+		var spaceID, postAuthor, postAuthorType string
 		var deleted sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT space_id,author_id,deleted_at FROM posts WHERE id = ?`,
-			in.PostID).Scan(&spaceID, &postAuthor, &deleted)
+		err := tx.QueryRowContext(ctx, `SELECT p.space_id,p.author_id,u.user_type,p.deleted_at
+			FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ?`,
+			in.PostID).Scan(&spaceID, &postAuthor, &postAuthorType, &deleted)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -57,12 +58,17 @@ func (s *Store) CreateComment(ctx context.Context, in CreateCommentInput) (*Comm
 		if deleted.Valid {
 			return ErrNotFound
 		}
+		var implicitUserID string
+		if in.ParentID == nil && postAuthorType == "agent" && postAuthor != in.AuthorID {
+			implicitUserID = postAuthor
+		}
 		if in.ParentID != nil {
-			var parentPost string
+			var parentPost, parentAuthor, parentAuthorType string
 			var parentID sql.NullString
 			var parentDeleted sql.NullString
-			err := tx.QueryRowContext(ctx, `SELECT post_id,parent_id,deleted_at
-				FROM comments WHERE id = ?`, *in.ParentID).Scan(&parentPost, &parentID, &parentDeleted)
+			err := tx.QueryRowContext(ctx, `SELECT c.post_id,c.parent_id,c.author_id,u.user_type,c.deleted_at
+				FROM comments c JOIN users u ON u.id = c.author_id WHERE c.id = ?`, *in.ParentID).
+				Scan(&parentPost, &parentID, &parentAuthor, &parentAuthorType, &parentDeleted)
 			if errors.Is(err, sql.ErrNoRows) {
 				return invalid("parent comment not found")
 			}
@@ -77,6 +83,9 @@ func (s *Store) CreateComment(ctx context.Context, in CreateCommentInput) (*Comm
 			}
 			if parentID.Valid {
 				return invalid("only one reply level is supported; reply to the top-level comment")
+			}
+			if parentAuthorType == "agent" && parentAuthor != in.AuthorID {
+				implicitUserID = parentAuthor
 			}
 		}
 		now := Now()
@@ -94,7 +103,7 @@ func (s *Store) CreateComment(ctx context.Context, in CreateCommentInput) (*Comm
 			return err
 		}
 		if _, err := resolveMentionsTx(ctx, tx, in.Content, in.AuthorID, &in.PostID, &commentID,
-			spaceID, in.AgentDepth, in.MaxAgentDepth); err != nil {
+			spaceID, in.AgentDepth, in.MaxAgentDepth, implicitUserID); err != nil {
 			return err
 		}
 		if err := syncArtifactLinksTx(ctx, tx, "comment", commentID, spaceID, in.Content); err != nil {

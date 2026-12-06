@@ -81,7 +81,7 @@ func (s *Store) CreatePost(ctx context.Context, in CreatePostInput) (*Post, erro
 			return err
 		}
 		if _, err := resolveMentionsTx(ctx, tx, in.Content, in.AuthorID, &postID, nil,
-			in.SpaceID, in.AgentDepth, in.MaxAgentDepth); err != nil {
+			in.SpaceID, in.AgentDepth, in.MaxAgentDepth, ""); err != nil {
 			return err
 		}
 		if err := syncArtifactLinksTx(ctx, tx, "post", postID, in.SpaceID, in.Content); err != nil {
@@ -559,9 +559,9 @@ func attachMediaTx(ctx context.Context, tx *sql.Tx, column, ownerID, uploaderID 
 }
 
 func resolveMentionsTx(ctx context.Context, tx *sql.Tx, content, actorID string, postID, commentID *string,
-	spaceID string, depth, maxDepth int) ([]string, error) {
+	spaceID string, depth, maxDepth int, implicitUserID string) ([]string, error) {
 	usernames := mentions.Extract(content)
-	if len(usernames) == 0 {
+	if len(usernames) == 0 && implicitUserID == "" {
 		return nil, nil
 	}
 	if maxDepth <= 0 {
@@ -587,6 +587,30 @@ func resolveMentionsTx(ctx context.Context, tx *sql.Tx, content, actorID string,
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+
+	// A direct reply to an agent triggers that agent even without an explicit
+	// @mention. An explicit agent mention wins, so a reply threading under one
+	// agent but addressed to another only wakes the addressed one.
+	if implicitUserID != "" && depth == 0 && depth < maxDepth {
+		explicitAgent := false
+		for _, m := range found {
+			if m.userType == "agent" && m.id != actorID {
+				explicitAgent = true
+				break
+			}
+		}
+		if !explicitAgent {
+			var m mu
+			err := tx.QueryRowContext(ctx, `SELECT id,username,user_type FROM users
+				WHERE id = ? AND status = 'active' AND user_type = 'agent'`, implicitUserID).
+				Scan(&m.id, &m.username, &m.userType)
+			if err == nil {
+				found = append(found, m)
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+		}
 	}
 
 	now := Now()

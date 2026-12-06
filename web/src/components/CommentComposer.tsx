@@ -1,26 +1,159 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { Send, X } from 'lucide-react'
-import { api, errorMessage } from '../lib/api'
-import type { Comment } from '../lib/types'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Database, FileText, Send, X } from 'lucide-react'
+import { api, collectionsApi, errorMessage } from '../lib/api'
+import { artifactReference, detectArtifactToken, filterArtifacts } from '../lib/artifactAutocomplete'
+import { collectionReference, detectCollectionToken, filterCollections } from '../lib/collectionAutocomplete'
+import type { Artifact, Comment, Member, Page, SpaceAgent } from '../lib/types'
+import { cn } from '../lib/utils'
 
 const MAX_COMMENT = 10_000
 
 interface CommentComposerProps {
   postId: string
+  spaceSlug: string
   target: Comment | null
+  /** Prefill an @mention when composing a fresh thread reply (agent posts). */
+  mentionAuthor?: string
   onClearTarget: () => void
   onPosted?: () => void
   autoFocus?: boolean
   focusSignal?: number
 }
 
-export function CommentComposer({ postId, target, onClearTarget, onPosted, autoFocus, focusSignal }: CommentComposerProps) {
+type SuggestionKind = 'mention' | 'artifact' | 'collection'
+
+interface Suggestion {
+  kind: SuggestionKind
+  query: string
+  start: number
+  end: number
+}
+
+interface Mentionable {
+  username: string
+  display_name: string
+  kind: string
+}
+
+function detectSuggestion(text: string, caret: number): Suggestion | null {
+  const before = text.slice(0, caret)
+  const mention = /(?:^|[\s(])@([a-zA-Z0-9_-]*)$/.exec(before)
+  if (mention) {
+    return {
+      kind: 'mention',
+      query: mention[1].toLowerCase(),
+      start: caret - mention[1].length - 1,
+      end: caret,
+    }
+  }
+  const artifact = detectArtifactToken(text, caret)
+  if (artifact) return { kind: 'artifact', ...artifact }
+  const collection = detectCollectionToken(text, caret)
+  if (collection) return { kind: 'collection', ...collection }
+  return null
+}
+
+export function CommentComposer({
+  postId,
+  spaceSlug,
+  target,
+  mentionAuthor,
+  onClearTarget,
+  onPosted,
+  autoFocus,
+  focusSignal,
+}: CommentComposerProps) {
   const queryClient = useQueryClient()
   const [content, setContent] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [suggestion, setSuggestion] = useState<Suggestion | null>(null)
+  const [active, setActive] = useState(0)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const prefilled = useRef<string | null>(null)
+
+  const membersQuery = useQuery({
+    queryKey: ['members', spaceSlug],
+    queryFn: () => api.get<Page<Member>>(`/spaces/${spaceSlug}/members`),
+    staleTime: 60_000,
+  })
+  const agentsQuery = useQuery({
+    queryKey: ['space-agents', spaceSlug],
+    queryFn: () => api.get<Page<SpaceAgent>>(`/spaces/${spaceSlug}/agents`),
+    staleTime: 60_000,
+  })
+  const artifactsQuery = useQuery({
+    queryKey: ['artifacts', spaceSlug],
+    queryFn: () => api.get<Page<Artifact>>(`/spaces/${spaceSlug}/artifacts`),
+    staleTime: 30_000,
+  })
+  const collectionsQuery = useQuery({
+    queryKey: ['collections', spaceSlug],
+    queryFn: () => collectionsApi.list(spaceSlug),
+    staleTime: 30_000,
+  })
+
+  const mentionables = useMemo<Mentionable[]>(() => {
+    const seen = new Set<string>()
+    const out: Mentionable[] = []
+    for (const member of membersQuery.data?.items ?? []) {
+      const u = member.user
+      if (seen.has(u.username)) continue
+      seen.add(u.username)
+      out.push({ username: u.username, display_name: u.display_name, kind: u.user_type })
+    }
+    for (const sa of agentsQuery.data?.items ?? []) {
+      if (!sa.enabled) continue
+      const u = sa.agent
+      if (seen.has(u.username)) continue
+      seen.add(u.username)
+      out.push({ username: u.username, display_name: u.display_name, kind: 'agent' })
+    }
+    return out
+  }, [membersQuery.data, agentsQuery.data])
+
+  const mentionOptions = useMemo(() => {
+    if (suggestion?.kind !== 'mention') return []
+    const q = suggestion.query
+    return mentionables
+      .filter((m) => !q || m.username.toLowerCase().includes(q) || m.display_name.toLowerCase().includes(q))
+      .slice(0, 6)
+  }, [mentionables, suggestion])
+  const artifactOptions = useMemo(() => {
+    if (suggestion?.kind !== 'artifact') return []
+    return filterArtifacts(artifactsQuery.data?.items ?? [], suggestion.query)
+  }, [artifactsQuery.data, suggestion])
+  const collectionOptions = useMemo(() => {
+    if (suggestion?.kind !== 'collection') return []
+    return filterCollections(collectionsQuery.data?.items ?? [], suggestion.query)
+  }, [collectionsQuery.data, suggestion])
+
+  const optionCount =
+    suggestion?.kind === 'mention'
+      ? mentionOptions.length
+      : suggestion?.kind === 'artifact'
+        ? artifactOptions.length
+        : collectionOptions.length
+
+  useEffect(() => {
+    setActive(0)
+  }, [suggestion?.query, suggestion?.kind])
+
+  // Replying to someone should trigger them even when the typing box starts
+  // without an @. A visible mention also matches the "replying to" label.
+  useEffect(() => {
+    const username = target?.author.username ?? mentionAuthor
+    if (!username || prefilled.current === username) return
+    prefilled.current = username
+    setContent((prev) => (prev.trim() ? prev : `@${username} `))
+    requestAnimationFrame(() => {
+      const el = textareaRef.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(el.value.length, el.value.length)
+    })
+  }, [target?.id, target?.author.username, mentionAuthor])
 
   useEffect(() => {
     if (target || autoFocus || focusSignal) textareaRef.current?.focus()
@@ -42,9 +175,13 @@ export function CommentComposer({ postId, target, onClearTarget, onPosted, autoF
     try {
       await api.post(`/posts/${postId}/comments`, {
         content: text,
-        parent_id: target?.id ?? null,
+        // Threading is one level deep: a reply to a nested reply lands under
+        // its top-level parent, but the mention above still addresses the
+        // person whose comment was clicked.
+        parent_id: target ? (target.parent_id ?? target.id) : null,
       })
       setContent('')
+      setSuggestion(null)
       onClearTarget()
       await queryClient.invalidateQueries({ queryKey: ['thread', postId] })
       await queryClient.invalidateQueries({ queryKey: ['posts'] })
@@ -56,7 +193,62 @@ export function CommentComposer({ postId, target, onClearTarget, onPosted, autoF
     }
   }
 
+  const replaceRange = (start: number, end: number, text: string) => {
+    const next = content.slice(0, start) + text + content.slice(end)
+    setContent(next)
+    setSuggestion(null)
+    requestAnimationFrame(() => {
+      const el = textareaRef.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(start + text.length, start + text.length)
+    })
+  }
+
+  const choose = (index: number) => {
+    if (!suggestion) return
+    if (suggestion.kind === 'mention') {
+      const person = mentionOptions[index]
+      if (!person) return
+      replaceRange(suggestion.start, suggestion.end, `@${person.username} `)
+    } else if (suggestion.kind === 'artifact') {
+      const artifact = artifactOptions[index]
+      if (!artifact) return
+      replaceRange(suggestion.start, suggestion.end, artifactReference(artifact.slug))
+    } else {
+      const collection = collectionOptions[index]
+      if (!collection) return
+      replaceRange(suggestion.start, suggestion.end, collectionReference(collection.slug))
+    }
+  }
+
+  const updateSuggestions = (value: string, caret: number) => {
+    setSuggestion(detectSuggestion(value, caret))
+  }
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (suggestion && optionCount > 0) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        setActive((index) => (index + 1) % optionCount)
+        return
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        setActive((index) => (index - 1 + optionCount) % optionCount)
+        return
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault()
+        choose(active)
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setSuggestion(null)
+        return
+      }
+    }
     if (event.key === 'Escape') {
       event.stopPropagation()
       if (target) onClearTarget()
@@ -88,13 +280,100 @@ export function CommentComposer({ postId, target, onClearTarget, onPosted, autoF
         ref={textareaRef}
         rows={1}
         value={content}
-        onChange={(e) => setContent(e.target.value)}
+        onChange={(e) => {
+          setContent(e.target.value)
+          updateSuggestions(e.target.value, e.target.selectionStart)
+        }}
         onKeyDown={onKeyDown}
+        onClick={(e) => updateSuggestions(content, e.currentTarget.selectionStart)}
+        onKeyUp={(e) => {
+          if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+            updateSuggestions(content, e.currentTarget.selectionStart)
+          }
+        }}
+        onBlur={() => setSuggestion(null)}
         placeholder={target ? `Reply to @${target.author.username}…` : 'Reply to this thread…'}
+        aria-describedby={`thread-hint-${postId}`}
       />
+      {suggestion && optionCount > 0 && (
+        <div
+          className="composer-suggest"
+          role="listbox"
+          aria-label={
+            suggestion.kind === 'mention'
+              ? 'Mentions'
+              : suggestion.kind === 'artifact'
+                ? 'Artifacts'
+                : 'Collections'
+          }
+        >
+          <div className="composer-suggest-head">
+            {suggestion.kind}
+            <span className="ml-auto text-[9px] text-faint">↑↓ · enter</span>
+          </div>
+          {suggestion.kind === 'mention'
+            ? mentionOptions.map((person, index) => (
+                <button
+                  type="button"
+                  key={person.username}
+                  role="option"
+                  aria-selected={index === active}
+                  className={cn('composer-suggest-item', index === active && 'active')}
+                  onMouseDown={(event) => {
+                    event.preventDefault()
+                    choose(index)
+                  }}
+                >
+                  <span className="text-purple">@</span>
+                  <span className="text-fg">{person.username}</span>
+                  {person.kind === 'agent' && <span className="agent-pill">AGENT</span>}
+                  <span className="ml-auto truncate text-[10px] text-faint">{person.display_name}</span>
+                </button>
+              ))
+            : suggestion.kind === 'artifact'
+              ? artifactOptions.map((artifact, index) => (
+                  <button
+                    type="button"
+                    key={artifact.id}
+                    role="option"
+                    aria-selected={index === active}
+                    className={cn('composer-suggest-item', index === active && 'active')}
+                    onMouseDown={(event) => {
+                      event.preventDefault()
+                      choose(index)
+                    }}
+                  >
+                    <FileText size={12} className="text-cyan" />
+                    <span className="text-fg">${artifact.slug}.md</span>
+                    <span className="ml-auto truncate text-[10px] text-faint">{artifact.title}</span>
+                  </button>
+                ))
+              : collectionOptions.map((collection, index) => (
+                  <button
+                    type="button"
+                    key={collection.id}
+                    role="option"
+                    aria-selected={index === active}
+                    className={cn('composer-suggest-item', index === active && 'active')}
+                    onMouseDown={(event) => {
+                      event.preventDefault()
+                      choose(index)
+                    }}
+                  >
+                    <Database size={12} className="text-cyan" />
+                    <span className="text-fg">%{collection.slug}</span>
+                    <span className="ml-auto truncate text-[10px] text-faint">
+                      {collection.name} · {collection.item_count} items
+                    </span>
+                  </button>
+                ))}
+        </div>
+      )}
       {error && <div className="mt-1 text-[10.5px] text-red">{error}</div>}
       <div className="composer-bar">
-        <span className="composer-hint">⌘↵ reply</span>
+        <span className="composer-hint" id={`thread-hint-${postId}`}>
+          @ · $ · % · ⌘↵ reply
+        </span>
         <span className="spacer" />
         {content.length > MAX_COMMENT - 1000 && (
           <span className={content.length > MAX_COMMENT ? 'composer-status over' : 'composer-status'}>

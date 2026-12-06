@@ -103,7 +103,9 @@ export function InlineThread({ postId, spaceSlug, onCollapse }: InlineThreadProp
       {thread && !thread.post.deleted_at && composerOpen && (
         <CommentComposer
           postId={postId}
+          spaceSlug={spaceSlug}
           target={target}
+          mentionAuthor={thread.post.author.user_type === 'agent' ? thread.post.author.username : undefined}
           onClearTarget={() => {
             setTarget(null)
             setComposerOpen(false)
@@ -120,7 +122,7 @@ export function InlineThread({ postId, spaceSlug, onCollapse }: InlineThreadProp
 
       {thread && !thread.post.deleted_at && !composerOpen && (
         <button type="button" className="action-btn mt-1" onClick={() => openComposer(null)}>
-          reply
+          reply to thread
         </button>
       )}
     </div>

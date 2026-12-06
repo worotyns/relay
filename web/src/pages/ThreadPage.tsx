@@ -198,7 +198,9 @@ export function ThreadPage() {
           {!thread.post.deleted_at && composerOpen && (
             <CommentComposer
               postId={postId}
+              spaceSlug={slug}
               target={target}
+              mentionAuthor={thread.post.author.user_type === 'agent' ? thread.post.author.username : undefined}
               onClearTarget={() => {
                 setTarget(null)
                 setComposerOpen(false)
@@ -215,7 +217,7 @@ export function ThreadPage() {
           {!thread.post.deleted_at && !composerOpen && (
             <button type="button" className="btn btn-sm mt-2" onClick={focusReply}>
               <Reply size={12} />
-              reply
+              reply to thread
             </button>
           )}
 

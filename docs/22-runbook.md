@@ -331,7 +331,8 @@ Manual smoke:
 
 1. Login (dev or magic link); create a Space; post with Markdown, code, Mermaid, task list.
 2. Upload an image; attach a file to an existing post; remove it.
-3. Mention a human and an agent; verify SSE updates and agent run.
+3. Mention a human and an agent; reply directly to the agent's comment without typing
+   `@` and verify it runs; check `@`/`$`/`%` autocomplete in the reply box.
 4. Pin, archive, move a post; verify filters/threads.
 5. Create a collection/schema; add/query with an agent.
 6. Create an artifact; reference `$artifact.md` from a post; verify agent context.
