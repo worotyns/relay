@@ -1,8 +1,8 @@
 name: Package relay image
 
-# Manual only: builds relay:<tag> (default latest), exports it with docker save
-# and uploads the tarball as a workflow artifact. Nothing is pushed to a
-# registry or published automatically.
+# Manual only: builds relay:<tag> (default latest), pushes it to
+# ghcr.io/<owner>/<repo>:<tag>, and also uploads a docker-save tarball as a
+# workflow artifact. Nothing runs on a schedule or on push.
 
 on:
   workflow_dispatch:
@@ -28,6 +28,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 concurrency:
   group: package-relay-${{ github.ref }}
@@ -35,7 +36,7 @@ concurrency:
 
 jobs:
   package:
-    name: Build relay:${{ inputs.tag }}
+    name: Build and push relay:${{ inputs.tag }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -55,6 +56,13 @@ jobs:
             exit 1
           fi
 
+      - name: Resolve image name
+        id: image
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "name=${image}" >> "$GITHUB_OUTPUT"
+
       - name: Check out
         uses: actions/checkout@v4
 
@@ -64,14 +72,24 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build image
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
           platforms: ${{ inputs.platform }}
-          load: true
-          tags: relay:${{ inputs.tag }}
+          push: true
+          tags: ${{ steps.image.outputs.name }}:${{ inputs.tag }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           build-args: |
             VERSION=${{ inputs.tag }}
             COMMIT=${{ github.sha }}
@@ -81,28 +99,33 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
           PLATFORM: ${{ inputs.platform }}
+          IMAGE: ${{ steps.image.outputs.name }}
         run: |
           set -euo pipefail
           suffix="${PLATFORM//\//-}"
           name="relay-${TAG}-${suffix}"
           mkdir -p dist
-          docker save "relay:${TAG}" | gzip -9 > "dist/${name}.tar.gz"
+          docker pull "${IMAGE}:${TAG}"
+          docker save "${IMAGE}:${TAG}" | gzip -9 > "dist/${name}.tar.gz"
           (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
           cat > "dist/README-${name}.txt" <<EOF
           Relay image package
           ===================
-          Tag:      relay:${TAG}
+          Image:    ${IMAGE}:${TAG}
           Platform: ${PLATFORM}
           Commit:   ${GITHUB_SHA}
 
-          Load:
+          Pull:
+            docker pull ${IMAGE}:${TAG}
+
+          Load from tarball:
             docker load < ${name}.tar.gz
 
           Run:
             docker run --rm -p 8080:8080 \\
               -v relay_data:/data \\
               -e RELAY_BASE_URL=http://localhost:8080 \\
-              relay:${TAG}
+              ${IMAGE}:${TAG}
 
           Verify:
             sha256sum -c ${name}.tar.gz.sha256

@@ -127,8 +127,16 @@ task mail:poll       # one inbound poll
 ### Manual image package (GitHub Actions)
 
 **Actions → Package relay image → Run workflow** builds `relay:<tag>` (default
-`latest`) and uploads a downloadable image tarball — no registry push, manual trigger
-only. Choose `linux/amd64` or `linux/arm64`; the artifact contains:
+`latest`), pushes `ghcr.io/<owner>/<repo>:<tag>`, and uploads a downloadable image
+tarball. Manual trigger only. Choose `linux/amd64` or `linux/arm64`.
+
+```bash
+docker pull ghcr.io/<owner>/<repo>:latest
+docker run --rm -p 8080:8080 -v relay_data:/data \
+  -e RELAY_BASE_URL=http://localhost:8080 ghcr.io/<owner>/<repo>:latest
+```
+
+The artifact also contains:
 
 ```
 relay-latest-linux-amd64.tar.gz
@@ -136,13 +144,12 @@ relay-latest-linux-amd64.tar.gz.sha256
 README-relay-latest-linux-amd64.txt
 ```
 
-Load and run:
-
 ```bash
 docker load < relay-latest-linux-amd64.tar.gz
-docker run --rm -p 8080:8080 -v relay_data:/data \
-  -e RELAY_BASE_URL=http://localhost:8080 relay:latest
 ```
+
+The workflow uses `GITHUB_TOKEN` with `packages: write`. GHCR packages are private by
+default; change visibility in the package settings if the image should be public.
 
 Workflow: [`.github/workflows/package-relay.yml`](.github/workflows/package-relay.yml).
 
