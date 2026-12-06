@@ -173,6 +173,9 @@ func runServer() error {
 	db := openDB(cfg)
 	defer db.Close()
 	st := store.New(db)
+	if err := st.SeedLLMCosts(context.Background()); err != nil {
+		log.Warn("seed llm costs collection", "error", err)
+	}
 	hub := events.NewHub()
 	ev := events.NewService(st, hub, log)
 

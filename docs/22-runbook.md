@@ -191,6 +191,16 @@ The server is streamable HTTP JSON-RPC (`initialize`, `tools/list`, `tools/call`
 The agent calls `relay.collections.query` with `count`/`sum` and filter. Inspect the
 collection table in UI for the same data.
 
+Every Space with agents also gets `llm_costs` automatically. Each completed, failed or
+cancelled run appends model/provider, tokens, cost, iterations, tool-call count, duration
+and the triggering post/comment id. Ask things like:
+
+```text
+@research-agent ile kosztowały runy w tym tygodniu?
+@research-agent pokaż sumę kosztów per model w listopadzie
+@research-agent ile runów failed było w general?
+```
+
 Reference a collection from a post or prompt with `%`:
 
 ```text

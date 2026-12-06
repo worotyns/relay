@@ -513,6 +513,7 @@ func (w *Worker) publish(ctx context.Context, job *store.Job, run *store.AgentRu
 		"result_post_id":    resultPost,
 		"result_comment_id": resultComment,
 	})
+	w.recordCost(ctx, run.ID, "")
 	w.emit(ctx, "agent.completed", run.SpaceID, agent.UserID, map[string]any{
 		"run_id":   run.ID,
 		"agent_id": agent.ID,
@@ -538,6 +539,7 @@ func (w *Worker) finishFailed(ctx context.Context, job *store.Job, run *store.Ag
 		"error_code":   code,
 		"input_tokens": usage.input, "output_tokens": usage.output, "cost_usd": usage.cost,
 	})
+	w.recordCost(ctx, run.ID, code)
 	w.emit(ctx, "agent.failed", run.SpaceID, "", map[string]any{
 		"run_id":     run.ID,
 		"agent_id":   run.AgentID,
@@ -556,6 +558,7 @@ func (w *Worker) finishCancelled(ctx context.Context, job *store.Job, run *store
 		"status":       "cancelled",
 		"input_tokens": usage.input, "output_tokens": usage.output, "cost_usd": usage.cost,
 	})
+	w.recordCost(ctx, run.ID, "")
 	w.emit(ctx, "agent.completed", run.SpaceID, "", map[string]any{
 		"run_id":   run.ID,
 		"agent_id": run.AgentID,
@@ -605,6 +608,12 @@ func (w *Worker) addEvent(ctx context.Context, runID, eventType string, payload 
 	}
 	if err := w.store.AddRunEvent(ctx, runID, eventType, string(raw)); err != nil {
 		w.log.Warn("add agent run event", "run_id", runID, "type", eventType, "error", err)
+	}
+}
+
+func (w *Worker) recordCost(ctx context.Context, runID, errorCode string) {
+	if err := w.store.RecordRunCost(ctx, runID, errorCode); err != nil {
+		w.log.Warn("record llm cost", "run_id", runID, "error", err)
 	}
 }
 

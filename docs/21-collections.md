@@ -185,6 +185,39 @@ relay.collections.query  { space_slug, collection, filter?, sort?, limit?, aggre
   allowlist can still remove them. Schema creation is bounded by JSON Schema validation
   and `type: object`.
 
+## Default `llm_costs` collection
+
+Every Space that has agents gets a normal collection named **LLM costs**
+(`llm_costs`). It is created on startup and lazily on the first run, so it needs no
+setup. Each terminal agent run appends exactly one item:
+
+| Field | Meaning |
+|---|---|
+| `run_id` | agent run id (also the idempotency key for the row) |
+| `agent`, `agent_id` | agent username and id |
+| `provider`, `model` | e.g. `openrouter`, `deepseek/deepseek-v4.1-flash` |
+| `status` | `completed`, `failed` or `cancelled` |
+| `input_tokens`, `output_tokens`, `total_tokens` | token usage |
+| `cost_usd` | provider-reported cost |
+| `iterations` | model round trips |
+| `tool_calls` | number of tool executions |
+| `duration_ms` | wall-clock run time |
+| `date`, `created_at` | UTC day and timestamp |
+| `post_id`, `comment_id` | what triggered the run (source link) |
+| `error_code` | sanitized failure code when the run failed |
+
+Recording is best-effort and idempotent per `run_id`; worker retries never duplicate
+rows. Startup backfills terminal runs that predate the recorder. Because it is an
+ordinary collection, agents answer questions with filters/aggregates:
+
+```text
+@agent ile kosztowały runy deepseek w tym tygodniu?
+@agent pokaż sumę kosztów per model w listopadzie
+@agent ile runów failed było w general?
+```
+
+Deleting the collection is allowed; it is recreated on the next run.
+
 ## UI
 
 - `/s/:slug/collections`: list of collections with item counts and schema version.
