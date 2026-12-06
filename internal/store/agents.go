@@ -285,6 +285,23 @@ func (s *Store) ListRunEvents(ctx context.Context, runID string, limit int) ([]A
 	return out, rows.Err()
 }
 
+// LatestRunEvent returns the newest event of one type for a run.
+func (s *Store) LatestRunEvent(ctx context.Context, runID, eventType string) (*AgentRunEvent, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT id,run_id,type,payload_json,created_at
+		FROM agent_run_events WHERE run_id = ? AND type = ?
+		ORDER BY created_at DESC, id DESC LIMIT 1`, runID, eventType)
+	var e AgentRunEvent
+	var payload string
+	if err := row.Scan(&e.ID, &e.RunID, &e.Type, &payload, &e.CreatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	e.Payload = []byte(payload)
+	return &e, nil
+}
+
 // RunningRunCount counts active runs for an agent.
 func (s *Store) RunningRunCount(ctx context.Context, agentID string) (int, error) {
 	var n int

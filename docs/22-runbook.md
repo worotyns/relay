@@ -132,7 +132,8 @@ The command prints a one-time login link; it also promotes the user to Instance 
    `comment.create`; their final assistant message is the single visible reply. Per-agent defaults live in
    Settings → Agents → edit → **Relay permissions**; a Space-level allowlist can narrow
    them further. Mentions inside agent replies never trigger more agents — delegation is
-   explicit via `relay.agents.invoke`.
+   explicit via `relay.agents.invoke`; agent callers wait for the delegated run to
+   finish so a reply cannot be followed by invisible background work.
 
 ### Agent presets
 

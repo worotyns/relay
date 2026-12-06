@@ -102,7 +102,7 @@ relay.spaces.list      {}
 relay.spaces.get       { slug }
 relay.mentions.list    { limit?, unread_only? }
 relay.agents.list      {}
-relay.agents.invoke    { space_slug, agent, prompt, post_id? }
+relay.agents.invoke    { space_slug, agent, prompt, post_id? }   # agent caller waits for the result
 relay.artifacts.list   { space_slug? }
 relay.artifacts.get    { id? | space_slug+slug }
 relay.collections.list   { space_slug? }

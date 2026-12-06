@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"math/rand"
 	"time"
 )
@@ -46,7 +47,25 @@ func (s *Store) ClaimJob(ctx context.Context, types []string, workerID string, l
 		AND status = 'queued'
 		RETURNING id,type,payload_json,status,attempts,max_attempts,available_at,
 			locked_until,locked_by,last_error,created_at,finished_at`
-	row := s.db.QueryRowContext(ctx, q, args...)
+	return scanJob(s.db.QueryRowContext(ctx, q, args...))
+}
+
+// ClaimJobForRun leases the queued job belonging to one agent run. The worker
+// uses it to execute a synchronous subagent inline, which keeps a single worker
+// from deadlocking while it waits for the child.
+func (s *Store) ClaimJobForRun(ctx context.Context, runID, workerID string, lease time.Duration) (*Job, error) {
+	payload := fmt.Sprintf(`{"run_id":%q}`, runID)
+	q := `UPDATE jobs SET status = 'running', attempts = attempts + 1,
+		locked_until = ?, locked_by = ?
+		WHERE id = (SELECT id FROM jobs WHERE status = 'queued' AND available_at <= ?
+			AND type = 'agent.run' AND payload_json = ? ORDER BY created_at ASC LIMIT 1)
+		AND status = 'queued'
+		RETURNING id,type,payload_json,status,attempts,max_attempts,available_at,
+			locked_until,locked_by,last_error,created_at,finished_at`
+	return scanJob(s.db.QueryRowContext(ctx, q, FormatTime(time.Now().Add(lease)), workerID, Now(), payload))
+}
+
+func scanJob(row interface{ Scan(...any) error }) (*Job, error) {
 	var j Job
 	var lockedUntil, lockedBy, lastErr, finished sql.NullString
 	err := row.Scan(&j.ID, &j.Type, &j.Payload, &j.Status, &j.Attempts, &j.MaxAttempts,

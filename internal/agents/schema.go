@@ -556,7 +556,7 @@ var catalog = []Tool{
 	},
 	{
 		Name:        ToolAgentsInvoke,
-		Description: "Invoke another agent in a Space. Creates a durable agent run; depth limits apply.",
+		Description: "Invoke another agent. Agent callers wait for it to finish and receive its final answer; human/MCP callers queue a durable run. Depth limits apply.",
 		Write:       true,
 		Scope:       "agents:invoke",
 		Parameters: objSchema(map[string]any{

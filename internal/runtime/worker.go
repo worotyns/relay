@@ -136,6 +136,13 @@ func (u *runTokenUsage) add(usage Usage) {
 }
 
 func (w *Worker) process(ctx context.Context, job *store.Job) {
+	w.processWithBudget(ctx, ctx, job)
+}
+
+// processWithBudget runs a job using ctx for persistence and budget for the
+// model/tool deadline. A synchronous subagent reuses its parent's remaining
+// budget while still writing events and results with a live context.
+func (w *Worker) processWithBudget(ctx context.Context, budget context.Context, job *store.Job) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			w.log.Error("agent worker panic", "error", rec)
@@ -289,7 +296,7 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 		}
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, runtimeLimit)
+	runCtx, cancel := context.WithTimeout(budget, runtimeLimit)
 	defer cancel()
 
 	messages := []ChatMessage{
@@ -301,6 +308,11 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 	var draftPostID, draftCommentID *string
 
 	for iteration := 0; iteration < maxIterations; iteration++ {
+		if w.parentStopped(ctx, run) {
+			w.finishFailed(ctx, job, run, "parent_finished",
+				"The parent run finished before this subagent completed.", usage)
+			return
+		}
 		if w.cancelled(ctx, run.ID) {
 			w.finishCancelled(ctx, job, run, usage)
 			return
@@ -426,6 +438,13 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 					}}
 				} else {
 					result = w.registry.Execute(ctx, cc, name, rawArgs)
+				}
+				if result.OK && name == agents.ToolAgentsInvoke {
+					if data, ok := result.Data.(map[string]any); ok {
+						if childRunID, _ := data["run_id"].(string); childRunID != "" {
+							result = w.awaitSubagent(ctx, runCtx, run, childRunID)
+						}
+					}
 				}
 				payload := map[string]any{
 					"tool":        name,
@@ -578,6 +597,106 @@ func resultStringPointer(value any) *string {
 		return &text
 	}
 	return nil
+}
+
+// parentStopped prevents an orphaned child from continuing after its parent
+// run has already finished, failed or been cancelled.
+func (w *Worker) parentStopped(ctx context.Context, run *store.AgentRun) bool {
+	if run.ParentRunID == nil || strings.TrimSpace(*run.ParentRunID) == "" {
+		return false
+	}
+	parent, err := w.store.GetRun(ctx, *run.ParentRunID)
+	if err != nil {
+		return false
+	}
+	switch parent.Status {
+	case "completed", "failed", "cancelled":
+		return true
+	default:
+		return false
+	}
+}
+
+// awaitSubagent runs a delegated child to completion and returns its final
+// answer as the tool result. It tries to execute the queued child job itself so
+// a single-worker deployment cannot deadlock waiting for a second worker.
+func (w *Worker) awaitSubagent(ctx context.Context, budget context.Context, parent *store.AgentRun, childRunID string) agents.Result {
+	const pollEvery = 200 * time.Millisecond
+	for {
+		if job, err := w.store.ClaimJobForRun(ctx, childRunID, w.id, w.lease); err == nil {
+			w.processWithBudget(ctx, budget, job)
+		} else if !errors.Is(err, store.ErrNotFound) {
+			w.log.Warn("claim subagent job", "run_id", childRunID, "error", err)
+			return subagentErrorResult("internal", "Could not start the subagent run.")
+		}
+
+		child, err := w.store.GetRun(ctx, childRunID)
+		if err != nil {
+			w.log.Warn("load subagent run", "run_id", childRunID, "error", err)
+			return subagentErrorResult("internal", "Could not load the subagent run.")
+		}
+		switch child.Status {
+		case "completed":
+			return w.subagentOutput(ctx, child)
+		case "failed":
+			message := "The subagent failed."
+			if child.ErrorMessage != nil && strings.TrimSpace(*child.ErrorMessage) != "" {
+				message = truncateRunes(*child.ErrorMessage, 500)
+			}
+			return subagentErrorResult("subagent_failed", message)
+		case "cancelled":
+			return subagentErrorResult("subagent_cancelled", "The subagent was cancelled.")
+		}
+
+		if w.cancelled(ctx, parent.ID) {
+			w.cancelDetached(ctx, childRunID)
+			return subagentErrorResult("subagent_cancelled", "The parent run was cancelled.")
+		}
+
+		select {
+		case <-budget.Done():
+			w.cancelDetached(ctx, childRunID)
+			return subagentErrorResult("subagent_timeout",
+				"The subagent did not finish within the run time limit.")
+		case <-time.After(pollEvery):
+		}
+	}
+}
+
+func (w *Worker) subagentOutput(ctx context.Context, child *store.AgentRun) agents.Result {
+	output := ""
+	if event, err := w.store.LatestRunEvent(ctx, child.ID, "output"); err == nil {
+		var payload struct {
+			Content string `json:"content"`
+		}
+		if json.Unmarshal(event.Payload, &payload) == nil {
+			output = strings.TrimSpace(payload.Content)
+		}
+	}
+	if output == "" {
+		output = "(the subagent finished without a text answer)"
+	}
+	return agents.Result{OK: true, Data: map[string]any{
+		"run_id":        child.ID,
+		"agent":         child.AgentUsername,
+		"status":        child.Status,
+		"output":        truncateRunes(output, 18000),
+		"cost_usd":      child.CostUSD,
+		"input_tokens":  child.InputTokens,
+		"output_tokens": child.OutputTokens,
+	}}
+}
+
+func subagentErrorResult(code, message string) agents.Result {
+	return agents.Result{OK: false, Error: &agents.Error{Code: code, Message: message}}
+}
+
+func (w *Worker) cancelDetached(ctx context.Context, runID string) {
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := w.store.CancelRun(detached, runID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		w.log.Warn("cancel subagent run", "run_id", runID, "error", err)
+	}
 }
 
 func (w *Worker) logRequest(runID string, iteration int, req *ChatRequest) {

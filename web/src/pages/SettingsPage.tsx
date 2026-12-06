@@ -26,7 +26,6 @@ import { AgentEditorDialog } from '../components/AgentEditorDialog'
 import { MCPPicker } from '../components/MCPPicker'
 import { AgentPermissionsPicker } from '../components/AgentPermissionsPicker'
 import { AgentRunsDialog } from '../components/AgentRunsDialog'
-import { InviteDialog } from '../components/InviteDialog'
 
 export function SettingsPage() {
   const { user, logout } = useAuth()
@@ -131,9 +130,8 @@ function ProfileForm() {
 
 function SpacesSection() {
   const { spaces, user } = useAuth()
-  const { openCreateSpace, openMembers } = useUI()
+  const { openCreateSpace, openInvite, openMembers } = useUI()
   const [showArchived, setShowArchived] = useState(false)
-  const [inviteOpen, setInviteOpen] = useState(false)
   const archived = spaces.filter((space) => space.archived_at)
   const visible = showArchived ? spaces : spaces.filter((space) => !space.archived_at)
   return (
@@ -148,7 +146,7 @@ function SpacesSection() {
             </button>
           )}
           {user?.is_instance_admin && (
-            <button type="button" className="btn btn-sm" onClick={() => setInviteOpen(true)}>
+            <button type="button" className="btn btn-sm" onClick={openInvite}>
               <Mail size={12} />
               invite
             </button>
@@ -168,7 +166,6 @@ function SpacesSection() {
           <SpaceRow key={space.id} space={space} onMembers={() => openMembers(space.slug)} />
         ))
       )}
-      <InviteDialog open={inviteOpen} onClose={() => setInviteOpen(false)} />
     </section>
   )
 }

@@ -12,6 +12,7 @@ import { X } from 'lucide-react'
 import { AgentRunDialog } from '../components/AgentRunDialog'
 import { CommandPalette, type PaletteMode } from '../components/CommandPalette'
 import { CreateSpaceDialog } from '../components/CreateSpaceDialog'
+import { InviteDialog } from '../components/InviteDialog'
 import { MembersDialog } from '../components/MembersDialog'
 import { ShortcutsDialog } from '../components/ShortcutsDialog'
 import { cn } from '../lib/utils'
@@ -32,6 +33,7 @@ interface UIContextValue {
   setPaletteMode: (mode: PaletteMode) => void
   openHelp: () => void
   openCreateSpace: () => void
+  openInvite: () => void
   openMembers: (slug: string) => void
   openRun: (runId: string) => void
   toast: (message: string, tone?: ToastTone) => void
@@ -44,6 +46,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
   const [paletteMode, setPaletteMode] = useState<PaletteMode>('root')
   const [helpOpen, setHelpOpen] = useState(false)
   const [createSpaceOpen, setCreateSpaceOpen] = useState(false)
+  const [inviteOpen, setInviteOpen] = useState(false)
   const [membersSlug, setMembersSlug] = useState<string | null>(null)
   const [runId, setRunId] = useState<string | null>(null)
   const [toasts, setToasts] = useState<ToastItem[]>([])
@@ -72,6 +75,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
       setPaletteMode,
       openHelp: () => setHelpOpen(true),
       openCreateSpace: () => setCreateSpaceOpen(true),
+      openInvite: () => setInviteOpen(true),
       openMembers: (slug) => setMembersSlug(slug),
       openRun: (id) => setRunId(id),
       toast,
@@ -88,12 +92,14 @@ export function UIProvider({ children }: { children: ReactNode }) {
         onOpenChange={setPaletteOpen}
         onModeChange={setPaletteMode}
         onCreateSpace={() => setCreateSpaceOpen(true)}
+        onInvite={() => setInviteOpen(true)}
         onHelp={() => setHelpOpen(true)}
         onMembers={(slug) => setMembersSlug(slug)}
         onToast={toast}
       />
       <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
       <CreateSpaceDialog open={createSpaceOpen} onClose={() => setCreateSpaceOpen(false)} />
+      <InviteDialog open={inviteOpen} onClose={() => setInviteOpen(false)} />
       <MembersDialog slug={membersSlug} onClose={() => setMembersSlug(null)} onToast={toast} />
       <AgentRunDialog runId={runId} onClose={() => setRunId(null)} />
       <div className="toast-stack" aria-live="polite">

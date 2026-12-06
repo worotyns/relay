@@ -19,6 +19,7 @@ import {
   Sparkles,
   Sun,
   UserCog,
+  UserPlus,
   Users,
 } from 'lucide-react'
 import { useAuth } from '../app/AuthContext'
@@ -42,6 +43,7 @@ interface CommandPaletteProps {
   onOpenChange: (open: boolean) => void
   onModeChange: (mode: PaletteMode) => void
   onCreateSpace: () => void
+  onInvite: () => void
   onHelp: () => void
   onMembers: (slug: string) => void
   onToast: (message: string) => void
@@ -53,6 +55,7 @@ export function CommandPalette({
   onOpenChange,
   onModeChange,
   onCreateSpace,
+  onInvite,
   onHelp,
   onMembers,
   onToast,
@@ -268,6 +271,13 @@ export function CommandPalette({
                   <Plus size={13} />
                   <span>Create Space</span>
                 </Command.Item>
+                {user?.is_instance_admin && (
+                  <Command.Item value="invite people email magic link" onSelect={() => run(onInvite)}>
+                    <UserPlus size={13} className="text-green" />
+                    <span>Invite people</span>
+                    <span className="text-[9px] text-purple">admin</span>
+                  </Command.Item>
+                )}
                 <Command.Item value="settings preferences account" onSelect={() => run(() => navigate('/settings'))}>
                   <Settings size={13} />
                   <span>Settings</span>

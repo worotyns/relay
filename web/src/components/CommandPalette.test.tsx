@@ -22,6 +22,7 @@ function renderPalette(open: boolean, mode: PaletteMode = 'root') {
     onOpenChange: vi.fn(),
     onModeChange: vi.fn(),
     onCreateSpace: vi.fn(),
+    onInvite: vi.fn(),
     onHelp: vi.fn(),
     onMembers: vi.fn(),
     onToast: vi.fn(),

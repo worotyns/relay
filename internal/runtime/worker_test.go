@@ -71,17 +71,19 @@ func newRuntimeFixture(t *testing.T, st *store.Store) runtimeFixture {
 }
 
 type fakeProvider struct {
-	mu          sync.Mutex
-	calls       int
-	postID      string
-	toolFirst   bool
-	toolName    string
-	toolArgs    string
-	block       chan struct{}
-	started     chan struct{}
-	startedOnce sync.Once
-	sawTools    bool
-	sawAuth     bool
+	mu           sync.Mutex
+	calls        int
+	postID       string
+	toolFirst    bool
+	toolName     string
+	toolArgs     string
+	block        chan struct{}
+	started      chan struct{}
+	startedOnce  sync.Once
+	sawTools     bool
+	sawAuth      bool
+	syncSubagent bool
+	sawChild     bool
 }
 
 func (f *fakeProvider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -105,6 +107,13 @@ func (f *fakeProvider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.sawTools = true
 		f.mu.Unlock()
 	}
+	for _, m := range req.Messages {
+		if strings.Contains(m.Content, "Child answer.") {
+			f.mu.Lock()
+			f.sawChild = true
+			f.mu.Unlock()
+		}
+	}
 
 	if call == 1 && f.block != nil {
 		f.startedOnce.Do(func() { close(f.started) })
@@ -112,6 +121,26 @@ func (f *fakeProvider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	if f.syncSubagent {
+		if call == 1 {
+			_, _ = io.WriteString(w, `{
+				"id":"gen-parent-tool","model":"test/model",
+				"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[
+					{"id":"call_1","type":"function","function":{"name":"relay.agents.invoke","arguments":"{\"agent\":\"helper\",\"prompt\":\"Do the subwork.\"}"}}
+				]},"finish_reason":"tool_calls"}],
+				"usage":{"prompt_tokens":100,"completion_tokens":10,"total_tokens":110,"cost":0.001}
+			}`)
+			return
+		}
+		if call == 2 {
+			_, _ = io.WriteString(w, `{
+				"id":"gen-child","model":"test/model",
+				"choices":[{"message":{"role":"assistant","content":"Child answer."},"finish_reason":"stop"}],
+				"usage":{"prompt_tokens":30,"completion_tokens":5,"total_tokens":35,"cost":0.0005}
+			}`)
+			return
+		}
+	}
 	if call == 1 && f.toolFirst {
 		name := f.toolName
 		if name == "" {
@@ -192,6 +221,67 @@ func TestWorkerSubagentRunDoesNotPublish(t *testing.T) {
 	}
 	if !foundOutput {
 		t.Fatal("subagent output was not recorded in run events")
+	}
+}
+
+func TestWorkerSubagentIsSynchronous(t *testing.T) {
+	st := newRuntimeStore(t)
+	f := newRuntimeFixture(t, st)
+	ctx := context.Background()
+	helper, err := st.CreateAgent(ctx, "helper", "Helper", "openrouter", "test/model", "Help briefly.", "{}")
+	if err != nil {
+		t.Fatalf("helper: %v", err)
+	}
+	if err := st.SetSpaceAgent(ctx, f.space.ID, helper.ID, true, ""); err != nil {
+		t.Fatalf("assign helper: %v", err)
+	}
+	fake := &fakeProvider{syncSubagent: true}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+
+	worker := newTestWorker(t, st, srv.URL)
+	run, err := st.CreateRun(ctx, f.agent.ID, f.space.ID, &f.post.ID, nil, "", 0, nil)
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	claimed, err := worker.runOnce(ctx)
+	if err != nil || !claimed {
+		t.Fatalf("run once: claimed=%v err=%v", claimed, err)
+	}
+
+	parent, err := st.GetRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parent.Status != "completed" {
+		t.Fatalf("parent status = %q, want completed", parent.Status)
+	}
+	thread, err := st.GetThread(ctx, f.post.ID, f.admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(thread.Comments) != 1 || !strings.Contains(thread.Comments[0].Content, "Here is the answer.") {
+		t.Fatalf("unexpected parent thread output: %+v", thread.Comments)
+	}
+
+	var childID string
+	if err := st.DB().QueryRowContext(ctx,
+		`SELECT id FROM agent_runs WHERE parent_run_id = ?`, parent.ID).Scan(&childID); err != nil {
+		t.Fatalf("child run: %v", err)
+	}
+	child, err := st.GetRun(ctx, childID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if child.Status != "completed" || child.ResultComment != nil || child.ResultPostID != nil {
+		t.Fatalf("child did not finish internally: %+v", child)
+	}
+
+	fake.mu.Lock()
+	sawChild := fake.sawChild
+	fake.mu.Unlock()
+	if !sawChild {
+		t.Fatal("parent did not receive the subagent output before its final turn")
 	}
 }
 
