@@ -116,7 +116,8 @@ func (s *Store) CreateComment(ctx context.Context, in CreateCommentInput) (*Comm
 // GetComment returns one hydrated comment.
 func (s *Store) GetComment(ctx context.Context, id, viewerID string) (*Comment, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT c.id,c.post_id,c.parent_id,c.author_id,
-		u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at
+		u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,
+		CASE WHEN u.is_email_guest = 1 THEN u.email ELSE '' END,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at
 		FROM comments c JOIN users u ON u.id = c.author_id WHERE c.id = ?`, id)
 	c, err := scanComment(row)
 	if err != nil {
@@ -132,7 +133,7 @@ func scanComment(row chainScanner) (*Comment, error) {
 	var c Comment
 	var parent, avatar, deleted sql.NullString
 	err := row.Scan(&c.ID, &c.PostID, &parent, &c.Author.ID, &c.Author.Username,
-		&c.Author.DisplayName, &c.Author.UserType, &avatar, &c.Content,
+		&c.Author.DisplayName, &c.Author.UserType, &c.Author.Email, &avatar, &c.Content,
 		&c.CreatedAt, &c.UpdatedAt, &deleted)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -162,7 +163,8 @@ func scanComment(row chainScanner) (*Comment, error) {
 // ListComments returns a thread as a recursive comment tree.
 func (s *Store) ListComments(ctx context.Context, postID, viewerID string) ([]Comment, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT c.id,c.post_id,c.parent_id,c.author_id,
-		u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at
+		u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,
+		CASE WHEN u.is_email_guest = 1 THEN u.email ELSE '' END,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at
 		FROM comments c JOIN users u ON u.id = c.author_id
 		WHERE c.post_id = ? ORDER BY c.created_at ASC, c.id ASC`, postID)
 	if err != nil {

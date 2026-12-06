@@ -98,7 +98,10 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: 
     <li className="comment" aria-label={`Comment by ${comment.author.display_name}`}>
       <div className="comment-head">
         <Avatar user={comment.author} size={22} />
-        <span className="post-author">{comment.author.display_name}</span>
+        <span className="post-author">
+          {comment.author.display_name}
+          {comment.author.email && <span className="author-email"> ({comment.author.email})</span>}
+        </span>
         {isAgent && <span className="agent-pill">AGENT</span>}
         {isGuest && <span className="guest-pill">EMAIL GUEST</span>}
         <RelativeTime iso={comment.created_at} className="post-time" />

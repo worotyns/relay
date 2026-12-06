@@ -321,6 +321,9 @@ func TestQuarantineUnknownSenderAndRetryAsGuest(t *testing.T) {
 	if len(posts) != 1 || posts[0].Author.ID != guest.ID {
 		t.Fatalf("guest post missing: %+v", posts)
 	}
+	if posts[0].Author.Email != "stranger@elsewhere.test" {
+		t.Fatalf("guest email missing from author: %+v", posts[0].Author)
+	}
 }
 
 func TestGuestAuthRejected(t *testing.T) {

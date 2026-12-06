@@ -225,7 +225,10 @@ export function PostRow({
       <article className="post-row is-deleted" aria-label="Deleted post">
         <div className="post-head">
           <Avatar user={post.author} />
-          <span className="post-author opacity-60">{post.author.display_name}</span>
+          <span className="post-author opacity-60">
+            {post.author.display_name}
+            {post.author.email && <span className="author-email"> ({post.author.email})</span>}
+          </span>
           <RelativeTime iso={post.created_at} className="post-time" />
           {showSpace && (
             <span className="space-label opacity-50">{post.space.slug}</span>
@@ -285,7 +288,10 @@ export function PostRow({
     >
       <div className="post-head">
         <Avatar user={post.author} />
-        <span className="post-author">{post.author.display_name}</span>
+        <span className="post-author">
+          {post.author.display_name}
+          {post.author.email && <span className="author-email"> ({post.author.email})</span>}
+        </span>
         {isAgent && <span className="agent-pill">AGENT</span>}
         {isGuest && <span className="guest-pill">EMAIL GUEST</span>}
         <RelativeTime iso={post.created_at} className="post-time" />

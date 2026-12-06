@@ -28,11 +28,13 @@ type PublicUser struct {
 
 // Author is the compact identity embedded in posts and comments.
 type Author struct {
-	ID          string  `json:"id"`
-	Username    string  `json:"username"`
-	DisplayName string  `json:"display_name"`
-	UserType    string  `json:"user_type"`
-	AvatarURL   *string `json:"avatar_url"`
+	ID          string `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	UserType    string `json:"user_type"`
+	// Email is populated only for email guests; never for regular users.
+	Email     string  `json:"email,omitempty"`
+	AvatarURL *string `json:"avatar_url"`
 }
 
 // Space is a namespace within the instance.

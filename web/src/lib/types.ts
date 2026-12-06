@@ -13,6 +13,8 @@ export interface PublicUser {
   id: string
   username: string
   display_name: string
+  /** Present only for email guests. */
+  email?: string
   user_type: UserType
   avatar_url: string | null
   created_at: string
@@ -22,6 +24,8 @@ export interface Author {
   id: string
   username: string
   display_name: string
+  /** Present only for email guests. */
+  email?: string
   user_type: UserType
   avatar_url: string | null
 }

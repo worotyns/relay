@@ -3322,3 +3322,9 @@ hr {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.author-email {
+  color: var(--fg-faint);
+  font-size: 0.9em;
+  font-weight: 400;
+}
