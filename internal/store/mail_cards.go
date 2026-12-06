@@ -102,6 +102,30 @@ func (s *Store) SetMailCardOutbox(ctx context.Context, cardID string, ids []stri
 	return err
 }
 
+// UpdateMailDraftCard edits a draft's visible envelope and body. Bcc is passed
+// only when the caller intends to replace it; nil preserves the stored value.
+func (s *Store) UpdateMailDraftCard(ctx context.Context, cardID string, to, cc, bcc []string, subject, body string) (*EmailCard, error) {
+	if bcc == nil {
+		existing, err := s.MailCardBcc(ctx, cardID)
+		if err != nil {
+			return nil, err
+		}
+		bcc = existing
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE mail_cards SET to_json = ?, cc_json = ?, bcc_json = ?,
+		bcc_count = ?, subject = ?, body_md = ?, updated_at = ?
+		WHERE id = ? AND draft = 1`,
+		jsonArray(to), jsonArray(cc), jsonArray(bcc), len(bcc), subject, body, Now(), cardID)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetMailCard(ctx, cardID)
+}
+
 // MailCardBcc returns the server-side Bcc addresses for a draft.
 func (s *Store) MailCardBcc(ctx context.Context, cardID string) ([]string, error) {
 	var raw string

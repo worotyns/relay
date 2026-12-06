@@ -260,6 +260,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/mail", s.handleMailStatus)
 	mux.HandleFunc("POST /api/v1/admin/mail/test", s.handleMailTest)
 	mux.HandleFunc("POST /api/v1/mail/send", s.handleSendMail)
+	mux.HandleFunc("PATCH /api/v1/mail/drafts/{id}", s.handleUpdateMailDraft)
 	mux.HandleFunc("POST /api/v1/mail/drafts/{id}/approve", s.handleApproveMailDraft)
 	mux.HandleFunc("DELETE /api/v1/mail/drafts/{id}", s.handleDiscardMailDraft)
 	mux.HandleFunc("GET /api/v1/admin/mail/quarantine", s.handleMailQuarantine)
