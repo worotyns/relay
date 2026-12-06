@@ -782,8 +782,13 @@ func (r *Registry) mailPrepare(ctx context.Context, cc CallContext, args map[str
 	}
 
 	var postID, commentID *string
+	standalone := boolArg(args, "standalone")
 	rawPost := strings.TrimSpace(strArg(args, "post_id"))
-	if rawPost == "" {
+	// Inside a run, an email request is a reply by default. Ignore a stray
+	// post_id unless the model explicitly asks for a standalone email.
+	if !standalone && strings.TrimSpace(cc.TriggerPostID) != "" {
+		rawPost = cc.TriggerPostID
+	} else if rawPost == "" {
 		rawPost = cc.TriggerPostID
 	}
 	if rawPost != "" {
@@ -798,7 +803,7 @@ func (r *Registry) mailPrepare(ctx context.Context, cc CallContext, args map[str
 		if rawParent, ok := args["parent_id"].(string); ok && strings.TrimSpace(rawParent) != "" {
 			parent := strings.TrimSpace(rawParent)
 			parentID = &parent
-		} else if strings.TrimSpace(cc.TriggerCommentID) != "" {
+		} else if !standalone && strings.TrimSpace(cc.TriggerCommentID) != "" {
 			parent := strings.TrimSpace(cc.TriggerCommentID)
 			parentID = &parent
 		}

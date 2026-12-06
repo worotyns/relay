@@ -687,6 +687,7 @@ var catalog = []Tool{
 				"type":        []any{"string", "null"},
 				"description": "Optional comment id. Defaults to the triggering comment when present.",
 			},
+			"standalone": boolSchema("Set true only for a new top-level email post; otherwise a thread request replies in the triggering thread."),
 		}, "space_slug", "to", "subject", "body"),
 	},
 	{
