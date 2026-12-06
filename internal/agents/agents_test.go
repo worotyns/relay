@@ -579,3 +579,25 @@ func TestContextArtifactBudget(t *testing.T) {
 		t.Fatalf("artifact block exceeded cap: %d bytes", end-start)
 	}
 }
+
+func TestAgentLevelPermissionsFallback(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	ctx := context.Background()
+	if err := st.SetAgentToolPermissions(ctx, f.agent.ID, `{"allow":["relay.timeline.list"]}`); err != nil {
+		t.Fatal(err)
+	}
+	cc := agentContext(f)
+	cc.AgentPermissions = `{"allow":["relay.timeline.list"]}`
+	tools, err := NewRegistry(st, nil).AllowedTools(ctx, cc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, tool := range tools {
+		names[tool.Name] = true
+	}
+	if !names[ToolTimelineList] || names[ToolCommentCreate] || names[ToolPostCreate] {
+		t.Fatalf("agent-level allowlist not applied: %v", names)
+	}
+}

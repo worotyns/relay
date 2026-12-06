@@ -36,6 +36,7 @@ data: {"event_id":9021,"type":"post.created","space_id":"…","actor_id":"…","
 | `agent.completed` | `{run_id, agent_id, status, cost_usd}` | |
 | `agent.failed` | `{run_id, agent_id, error_code}` | no raw provider payload |
 | `vault.updated` | `{note_id, revision}` | **never ciphertext, never titles** |
+| `mail.updated` | `{card_id, status, post_id?, comment_id?}` | outbox status change |
 | `space.updated` | space object | |
 
 ## Authorization

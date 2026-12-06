@@ -45,6 +45,15 @@ func (s *Store) CreateAgent(ctx context.Context, username, displayName, provider
 	return s.AgentByID(ctx, agentID)
 }
 
+// SetAgentToolPermissions stores the agent-level default tool allowlist.
+func (s *Store) SetAgentToolPermissions(ctx context.Context, agentID string, raw string) error {
+	if raw == "" {
+		raw = "{}"
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE agents SET tool_permissions_json = ? WHERE id = ?`, raw, agentID)
+	return err
+}
+
 // SetAgentMCPServers stores the selected outbound MCP server ids.
 func (s *Store) SetAgentMCPServers(ctx context.Context, agentID string, ids []string) error {
 	raw, _ := json.Marshal(ids)

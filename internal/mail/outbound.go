@@ -387,6 +387,7 @@ func (s *Service) SendOnce(ctx context.Context) (int, error) {
 			if _, ferr := s.store.FailMailOutbox(ctx, row.ID, err); ferr != nil && s.log != nil {
 				s.log.Warn("mail outbox failure record", "error", ferr)
 			}
+			s.refreshCard(ctx, headers["X-Relay-Mail-Card"])
 			if s.log != nil {
 				s.log.Warn("mail delivery failed", "to", row.ToEmail, "error", err)
 			}
@@ -395,6 +396,7 @@ func (s *Service) SendOnce(ctx context.Context) (int, error) {
 		if err := s.store.CompleteMailOutbox(ctx, row.ID); err != nil {
 			return sent, err
 		}
+		s.refreshCard(ctx, headers["X-Relay-Mail-Card"])
 		sent++
 	}
 }
@@ -417,4 +419,23 @@ func jsonUnmarshalMap(raw string, dst *map[string]string) error {
 		return nil
 	}
 	return json.Unmarshal([]byte(raw), dst)
+}
+
+func (s *Service) refreshCard(ctx context.Context, cardID string) {
+	if cardID == "" {
+		return
+	}
+	card, err := s.store.RefreshMailCardStatus(ctx, cardID)
+	if err != nil {
+		if s.log != nil {
+			s.log.Warn("refresh mail card", "card_id", cardID, "error", err)
+		}
+		return
+	}
+	if s.events != nil {
+		_, _ = s.events.Emit(ctx, "mail.updated", "", "", map[string]any{
+			"card_id": card.ID, "status": card.Status,
+			"post_id": card.PostID, "comment_id": card.CommentID,
+		})
+	}
 }

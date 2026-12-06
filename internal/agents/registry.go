@@ -16,15 +16,16 @@ import (
 // Agent calls set IsAgent, AgentID, SpaceID (the run's Space) and AgentDepth.
 // Human/MCP calls set ActorID, IsInstanceAdmin and the API token Scopes.
 type CallContext struct {
-	ActorID         string
-	IsAgent         bool
-	AgentID         string
-	SpaceID         string
-	IsInstanceAdmin bool
-	Scopes          []string
-	AgentDepth      int
-	MaxAgentDepth   int
-	RunID           string
+	ActorID          string
+	IsAgent          bool
+	AgentID          string
+	SpaceID          string
+	IsInstanceAdmin  bool
+	Scopes           []string
+	AgentDepth       int
+	MaxAgentDepth    int
+	RunID            string
+	AgentPermissions string
 }
 
 func (cc CallContext) hasScope(scope string) bool {
@@ -131,7 +132,7 @@ func (r *Registry) AllowedTools(ctx context.Context, cc CallContext) ([]Tool, er
 	if !enabled {
 		return nil, store.ErrForbidden
 	}
-	allow := agentAllowedSet(perms)
+	allow := agentAllowedSet(effectivePermissions(perms, cc.AgentPermissions))
 	out := make([]Tool, 0, len(catalog))
 	for _, t := range catalog {
 		if allow[t.Name] {
@@ -167,6 +168,14 @@ func agentAllowedSet(perms string) map[string]bool {
 	return out
 }
 
+func effectivePermissions(spacePermissions, agentPermissions string) string {
+	spacePermissions = strings.TrimSpace(spacePermissions)
+	if spacePermissions == "" || spacePermissions == "{}" || spacePermissions == "null" {
+		return agentPermissions
+	}
+	return spacePermissions
+}
+
 func setOf(names []string) map[string]bool {
 	out := make(map[string]bool, len(names))
 	for _, n := range names {
@@ -200,7 +209,7 @@ func (r *Registry) authorize(ctx context.Context, cc CallContext, toolName, spac
 		if !enabled {
 			return &Error{Code: "forbidden", Message: "Agent is not enabled in this Space."}
 		}
-		if !agentAllowedSet(perms)[toolName] {
+		if !agentAllowedSet(effectivePermissions(perms, cc.AgentPermissions))[toolName] {
 			return &Error{Code: "forbidden", Message: "Tool is not permitted for this agent in this Space."}
 		}
 		return nil

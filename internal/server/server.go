@@ -219,6 +219,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	// Agents
 	mux.HandleFunc("GET /api/v1/mcp-servers", s.handleListMCPServers)
+	mux.HandleFunc("GET /api/v1/agent-tools", s.handleListAgentTools)
 	mux.HandleFunc("GET /api/v1/agents", s.handleListAgents)
 	mux.HandleFunc("POST /api/v1/agents", s.handleCreateAgent)
 	mux.HandleFunc("GET /api/v1/agents/{id}", s.handleGetAgent)

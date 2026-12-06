@@ -168,6 +168,7 @@ type Post struct {
 	Mentions      []MentionRef    `json:"mentions"`
 	Artifacts     []ArtifactRef   `json:"artifacts"`
 	AgentRun      *AgentRunRef    `json:"agent_run,omitempty"`
+	EmailCard     *EmailCard      `json:"email_card,omitempty"`
 	ReplyToPostID *string         `json:"reply_to_post_id,omitempty"`
 	PinnedAt      *string         `json:"pinned_at,omitempty"`
 	PinnedBy      *string         `json:"pinned_by,omitempty"`
@@ -190,6 +191,7 @@ type Comment struct {
 	Reactions   []Reaction    `json:"reactions"`
 	Mentions    []MentionRef  `json:"mentions"`
 	Artifacts   []ArtifactRef `json:"artifacts"`
+	EmailCard   *EmailCard    `json:"email_card,omitempty"`
 	Replies     []Comment     `json:"replies,omitempty"`
 	CreatedAt   string        `json:"created_at"`
 	UpdatedAt   string        `json:"updated_at"`
@@ -205,18 +207,19 @@ type Thread struct {
 
 // Agent is an agent definition linked to a user account.
 type Agent struct {
-	ID           string          `json:"id"`
-	UserID       string          `json:"user_id"`
-	Username     string          `json:"username"`
-	DisplayName  string          `json:"display_name"`
-	AvatarURL    *string         `json:"avatar_url"`
-	Provider     string          `json:"provider"`
-	Model        string          `json:"model"`
-	SystemPrompt string          `json:"system_prompt,omitempty"`
-	Config       json.RawMessage `json:"config"`
-	MCPServers   []string        `json:"mcp_servers"`
-	Enabled      bool            `json:"enabled"`
-	CreatedAt    string          `json:"created_at"`
+	ID              string          `json:"id"`
+	UserID          string          `json:"user_id"`
+	Username        string          `json:"username"`
+	DisplayName     string          `json:"display_name"`
+	AvatarURL       *string         `json:"avatar_url"`
+	Provider        string          `json:"provider"`
+	Model           string          `json:"model"`
+	SystemPrompt    string          `json:"system_prompt,omitempty"`
+	Config          json.RawMessage `json:"config"`
+	ToolPermissions json.RawMessage `json:"tool_permissions"`
+	MCPServers      []string        `json:"mcp_servers"`
+	Enabled         bool            `json:"enabled"`
+	CreatedAt       string          `json:"created_at"`
 }
 
 // AgentRun is a durable execution record.
@@ -423,4 +426,21 @@ type PostSecret struct {
 	RecipientCount   int      `json:"recipient_count"`
 	EncryptedPayload string   `json:"encrypted_payload,omitempty"`
 	CreatedAt        string   `json:"created_at"`
+}
+
+// EmailCard is the metadata for an email sent from Relay. To/Cc are safe to show
+// to the Space; Bcc is only counted, never exposed.
+type EmailCard struct {
+	ID        string   `json:"id"`
+	PostID    *string  `json:"post_id,omitempty"`
+	CommentID *string  `json:"comment_id,omitempty"`
+	CreatedBy Author   `json:"created_by"`
+	To        []string `json:"to"`
+	Cc        []string `json:"cc"`
+	BccCount  int      `json:"bcc_count"`
+	Subject   string   `json:"subject"`
+	BodyMD    string   `json:"body_md"`
+	Status    string   `json:"status"`
+	CreatedAt string   `json:"created_at"`
+	UpdatedAt string   `json:"updated_at"`
 }

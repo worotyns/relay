@@ -13,6 +13,7 @@ import { ConfirmDialog } from './Dialog'
 import { Markdown } from './Markdown'
 import { MovePostDialog } from './MovePostDialog'
 import { Popover } from './Popover'
+import { EmailCard } from './EmailCard'
 import { PostSecrets } from './PostSecrets'
 import { Reactions } from './Reactions'
 import { RelativeTime } from './RelativeTime'
@@ -431,6 +432,8 @@ export function PostRow({
           </div>
           {error && <div className="banner banner-red mt-1">{error}</div>}
         </div>
+      ) : post.email_card ? (
+        <EmailCard card={post.email_card} />
       ) : (
         post.content && (
           <div className="post-body">

@@ -238,13 +238,14 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 		maxDepth = w.cfg.Agents.MaxAgentDepth
 	}
 	cc := agents.CallContext{
-		ActorID:       agent.UserID,
-		IsAgent:       true,
-		AgentID:       agent.ID,
-		SpaceID:       run.SpaceID,
-		AgentDepth:    run.Depth,
-		MaxAgentDepth: maxDepth,
-		RunID:         run.ID,
+		ActorID:          agent.UserID,
+		IsAgent:          true,
+		AgentID:          agent.ID,
+		SpaceID:          run.SpaceID,
+		AgentDepth:       run.Depth,
+		MaxAgentDepth:    maxDepth,
+		RunID:            run.ID,
+		AgentPermissions: string(agent.ToolPermissions),
 	}
 	tools, err := w.registry.AllowedTools(ctx, cc)
 	if err != nil {

@@ -1659,3 +1659,44 @@ func TestEmailNotificationPrefsMerge(t *testing.T) {
 		t.Fatalf("prefs did not merge: %+v", prefs)
 	}
 }
+
+func TestAgentToolPermissionsAPI(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	resp, body := alice.do(http.MethodGet, "/api/v1/agent-tools", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("agent tools: %d %s", resp.StatusCode, body)
+	}
+	tools := decode[struct {
+		Items []struct {
+			Name string `json:"name"`
+		} `json:"items"`
+		Default []string `json:"default"`
+	}](t, body)
+	if len(tools.Items) == 0 || len(tools.Default) == 0 {
+		t.Fatalf("empty tool catalog: %s", body)
+	}
+	resp, body = alice.do(http.MethodPost, "/api/v1/agents", map[string]any{
+		"username": "perm-agent", "display_name": "Perm", "model": "test/model",
+		"tool_permissions": map[string]any{"allow": []string{"relay.post.get", "relay.post.create"}},
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	agent := decode[struct {
+		ToolPermissions struct {
+			Allow []string `json:"allow"`
+		} `json:"tool_permissions"`
+	}](t, body)
+	if len(agent.ToolPermissions.Allow) != 2 {
+		t.Fatalf("permissions not stored: %s", body)
+	}
+	resp, body = alice.do(http.MethodPatch, "/api/v1/agents/"+decode[struct {
+		ID string `json:"id"`
+	}](t, body).ID, map[string]any{
+		"tool_permissions": map[string]any{"allow": []string{"relay.not-a-tool"}},
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid permission: got %d %s", resp.StatusCode, body)
+	}
+}

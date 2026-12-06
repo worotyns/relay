@@ -86,9 +86,10 @@ A user can send an email from Relay without leaving the stream.
   `To`, `Cc`, `Bcc`, `Subject`, `Body`. Attachments are a later extension.
 - Sending from a post/thread attaches the email to that thread; a standalone send
   creates a post in the current Space.
-- The resulting stream item is an **email card** (not raw Markdown): a compact table with
-  `To`, `Cc`, `Subject`, `Status` (queued/sent/failed), `Message-ID`, and a collapsible
-  body. The body is visible to the Space like any post; this is not a private mail client.
+- The resulting stream item is an **email card** (not raw Markdown): subject, `To`, `Cc`,
+  dynamic `Status` (queued/sent/failed), and a collapsible body. The status is refreshed by
+  the outbox worker; Bcc is shown only as a hidden count. The body is visible to the Space
+  like any post; this is not a private mail client.
 - `From` is Relay's configured sender (display name + `relay@domain`), `Reply-To` is the
   sending user's verified email. Outbound `Message-ID`/`References` are stored so replies
   route back to the same post/thread. The sender must be a Space writer.

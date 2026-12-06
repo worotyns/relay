@@ -308,6 +308,10 @@ func (s *Store) hydrateComments(ctx context.Context, comments []*Comment, viewer
 	if err != nil {
 		return err
 	}
+	cards, err := s.queryMailCards(ctx, "comment_id", ph, args)
+	if err != nil {
+		return err
+	}
 	arts, err := s.queryArtifactRefs(ctx, "comment", ph, args)
 	if err != nil {
 		return err
@@ -321,6 +325,9 @@ func (s *Store) hydrateComments(ctx context.Context, comments []*Comment, viewer
 		}
 		if v, ok := mens[c.ID]; ok {
 			c.Mentions = v
+		}
+		if v, ok := cards[c.ID]; ok {
+			c.EmailCard = v
 		}
 		if v, ok := arts[c.ID]; ok {
 			c.Artifacts = v

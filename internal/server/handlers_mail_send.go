@@ -63,8 +63,8 @@ func (s *Server) handleSendMail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	card := mailCard(in.To, in.Cc, in.Bcc, in.Subject, in.Body, "queued")
 	var postID, commentID *string
+	var card *store.EmailCard
 	if in.PostID != "" {
 		post, err := s.store.GetPost(r.Context(), in.PostID, u.ID)
 		if err != nil {
@@ -76,7 +76,7 @@ func (s *Server) handleSendMail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		comment, err := s.store.CreateComment(r.Context(), store.CreateCommentInput{
-			PostID: post.ID, AuthorID: u.ID, Content: card, MaxAgentDepth: s.cfg.Agents.MaxAgentDepth,
+			PostID: post.ID, AuthorID: u.ID, Content: in.Body, MaxAgentDepth: s.cfg.Agents.MaxAgentDepth,
 		})
 		if err != nil {
 			s.fail(w, r, err)
@@ -84,31 +84,46 @@ func (s *Server) handleSendMail(w http.ResponseWriter, r *http.Request) {
 		}
 		commentID = &comment.ID
 		postID = &post.ID
+		card, err = s.store.CreateMailCard(r.Context(), nil, commentID, u.ID, in.To, in.Cc, len(in.Bcc), in.Subject, in.Body)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
 		_, _ = s.events.Emit(r.Context(), "comment.created", sp.ID, u.ID, map[string]any{
 			"post_id": post.ID, "comment": comment,
 		})
 	} else {
 		post, err := s.store.CreatePost(r.Context(), store.CreatePostInput{
-			SpaceID: sp.ID, AuthorID: u.ID, Content: card, MaxAgentDepth: s.cfg.Agents.MaxAgentDepth,
+			SpaceID: sp.ID, AuthorID: u.ID, Content: in.Body, MaxAgentDepth: s.cfg.Agents.MaxAgentDepth,
 		})
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
 		postID = &post.ID
+		card, err = s.store.CreateMailCard(r.Context(), postID, nil, u.ID, in.To, in.Cc, len(in.Bcc), in.Subject, in.Body)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
 		_, _ = s.events.Emit(r.Context(), "post.created", sp.ID, u.ID, post)
 	}
 
 	ids, err := s.mail.SendManual(r.Context(), mailpkg.ManualMessage{
-		User: u, Space: sp, PostID: postID, CommentID: commentID,
+		User: u, Space: sp, PostID: postID, CommentID: commentID, CardID: card.ID,
 		To: in.To, Cc: in.Cc, Bcc: in.Bcc, Subject: in.Subject, Body: in.Body,
 	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	if err := s.store.SetMailCardOutbox(r.Context(), card.ID, ids); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"post_id": postID, "comment_id": commentID, "message_ids": ids, "status": "queued",
+		"post_id": postID, "comment_id": commentID, "card_id": card.ID,
+		"message_ids": ids, "status": "queued",
 	})
 }
 
@@ -141,32 +156,3 @@ var (
 type mailValidationError struct{ msg string }
 
 func (e *mailValidationError) Error() string { return e.msg }
-
-func mailCard(to, cc, bcc []string, subject, body, status string) string {
-	line := func(label, value string) string {
-		if value == "" {
-			return ""
-		}
-		return "| " + label + " | " + tableCell(value) + " |\n"
-	}
-	var b strings.Builder
-	b.WriteString("**Email " + status + "**\n\n")
-	b.WriteString("| field | value |\n| --- | --- |\n")
-	b.WriteString(line("To", strings.Join(to, ", ")))
-	b.WriteString(line("Cc", strings.Join(cc, ", ")))
-	if len(bcc) > 0 {
-		b.WriteString(line("Bcc", "hidden"))
-	}
-	b.WriteString(line("Subject", subject))
-	b.WriteString(line("Status", status))
-	b.WriteString("\n---\n\n")
-	b.WriteString(body)
-	return b.String()
-}
-
-func tableCell(value string) string {
-	value = strings.ReplaceAll(value, "|", "\\|")
-	value = strings.ReplaceAll(value, "\r", "")
-	value = strings.ReplaceAll(value, "\n", "<br>")
-	return value
-}

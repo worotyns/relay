@@ -2748,3 +2748,140 @@ hr {
   line-height: 1.45;
   tab-size: 2;
 }
+
+/* ---------- email card ---------- */
+
+.email-card {
+  margin: 8px 0 0 31px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--cyan);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--cyan) 4%, var(--bg));
+  max-width: 720px;
+}
+
+.comment-body .email-card,
+.inline-thread .email-card {
+  margin: 4px 0 0;
+}
+
+.email-card-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.email-card-kicker {
+  color: var(--fg-faint);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.email-card-subject {
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.email-status {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.email-status-queued {
+  color: var(--yellow);
+  border-color: color-mix(in srgb, var(--yellow) 45%, var(--border));
+}
+
+.email-status-sent {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 45%, var(--border));
+}
+
+.email-status-failed {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 45%, var(--border));
+}
+
+.email-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 5px 9px;
+  color: var(--fg-muted);
+  font-size: 10.5px;
+}
+
+.email-card-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px 6px;
+  color: var(--fg-faint);
+  font-size: 10px;
+}
+
+.email-card-toggle:hover {
+  color: var(--fg);
+}
+
+.email-card-body {
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  border-radius: 0 0 3px 3px;
+}
+
+/* agent tool permission picker */
+.agent-tools {
+  max-height: 190px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 6px;
+  background: var(--bg);
+}
+
+.agent-tool-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: 10.5px;
+  color: var(--fg-muted);
+}
+
+.agent-tool-name {
+  color: var(--fg);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.agent-tool-write {
+  color: var(--purple);
+  border: 1px solid color-mix(in srgb, var(--purple) 45%, var(--border));
+  border-radius: 999px;
+  padding: 0 4px;
+  font-size: 8px;
+  text-transform: uppercase;
+}
+
+.agent-tool-desc {
+  color: var(--fg-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

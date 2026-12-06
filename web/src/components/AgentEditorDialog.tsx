@@ -5,6 +5,7 @@ import { api, errorMessage } from '../lib/api'
 import type { Agent } from '../lib/types'
 import { Dialog } from './Dialog'
 import { MCPPicker } from './MCPPicker'
+import { AgentPermissionsPicker } from './AgentPermissionsPicker'
 
 interface AgentEditorDialogProps {
   agent: Agent | null
@@ -20,6 +21,7 @@ export function AgentEditorDialog({ agent, onClose }: AgentEditorDialogProps) {
   const [systemPrompt, setSystemPrompt] = useState('')
   const [enabled, setEnabled] = useState(true)
   const [mcpServers, setMCPServers] = useState<string[]>([])
+  const [toolPermissions, setToolPermissions] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -30,6 +32,7 @@ export function AgentEditorDialog({ agent, onClose }: AgentEditorDialogProps) {
     setSystemPrompt(agent.system_prompt ?? '')
     setEnabled(agent.enabled)
     setMCPServers(agent.mcp_servers ?? [])
+    setToolPermissions(agent.tool_permissions?.allow ?? [])
     setError(null)
   }, [agent])
 
@@ -45,6 +48,7 @@ export function AgentEditorDialog({ agent, onClose }: AgentEditorDialogProps) {
         system_prompt: systemPrompt,
         enabled,
         mcp_servers: mcpServers,
+        tool_permissions: { allow: toolPermissions },
       })
       await queryClient.invalidateQueries({ queryKey: ['agents'] })
       toast('Agent updated.', 'success')
@@ -105,6 +109,7 @@ export function AgentEditorDialog({ agent, onClose }: AgentEditorDialogProps) {
             <span className="text-[11px]">enabled</span>
           </label>
           <MCPPicker selected={mcpServers} onChange={setMCPServers} />
+          <AgentPermissionsPicker selected={toolPermissions} onChange={setToolPermissions} />
           {error && <div className="banner banner-red">{error}</div>}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn" onClick={onClose} disabled={busy}>

@@ -151,3 +151,57 @@ func TestListMentionsForUser(t *testing.T) {
 		t.Fatalf("mention context wrong: %+v", items[0])
 	}
 }
+
+func TestMailCardStatusAndHydration(t *testing.T) {
+	st := setup(t)
+	ctx := context.Background()
+	alice, _ := st.CreateUser(ctx, "alice@example.com", "alice", "Alice", true)
+	_ = st.EnsureDefaultSpaces(ctx, alice.ID)
+	sp, _ := st.SpaceBySlug(ctx, "general", alice.ID)
+	post, err := st.CreatePost(ctx, store.CreatePostInput{
+		SpaceID: sp.ID, AuthorID: alice.ID, Content: "email body", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	card, err := st.CreateMailCard(ctx, &post.ID, nil, alice.ID,
+		[]string{"to@example.com"}, []string{"cc@example.com"}, 1, "Subject", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card.Status != "queued" {
+		t.Fatalf("status = %s", card.Status)
+	}
+	var ids []string
+	for i := 0; i < 2; i++ {
+		row, err := st.EnqueueMailOutbox(ctx, store.MailOutbox{
+			ToEmail: "to@example.com", Subject: "x", BodyText: "x", BodyHTML: "x",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, row.ID)
+	}
+	if err := st.SetMailCardOutbox(ctx, card.ID, ids); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		if err := st.CompleteMailOutbox(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refreshed, err := st.RefreshMailCardStatus(ctx, card.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshed.Status != "sent" {
+		t.Fatalf("status after delivery = %s", refreshed.Status)
+	}
+	loaded, err := st.GetPost(ctx, post.ID, alice.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.EmailCard == nil || loaded.EmailCard.Status != "sent" || loaded.EmailCard.BccCount != 1 {
+		t.Fatalf("email card not hydrated: %+v", loaded.EmailCard)
+	}
+}

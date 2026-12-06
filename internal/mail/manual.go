@@ -17,6 +17,7 @@ type ManualMessage struct {
 	Space     *store.Space
 	PostID    *string
 	CommentID *string
+	CardID    string
 	To        []string
 	Cc        []string
 	Bcc       []string
@@ -87,6 +88,9 @@ func (s *Service) SendManual(ctx context.Context, in ManualMessage) ([]string, e
 		if in.CommentID != nil {
 			headers["X-Relay-Comment-Id"] = *in.CommentID
 		}
+		if in.CardID != "" {
+			headers["X-Relay-Mail-Card"] = in.CardID
+		}
 		rawHeaders, _ := json.Marshal(headers)
 		row, err := s.store.EnqueueMailOutbox(ctx, store.MailOutbox{
 			UserID:      &in.User.ID,
@@ -100,6 +104,11 @@ func (s *Service) SendManual(ctx context.Context, in ManualMessage) ([]string, e
 			return ids, err
 		}
 		ids = append(ids, row.ID)
+	}
+	if in.CardID != "" {
+		if err := s.store.SetMailCardOutbox(ctx, in.CardID, ids); err != nil {
+			return ids, err
+		}
 	}
 	return ids, nil
 }

@@ -141,6 +141,7 @@ export interface Post {
   mentions: MentionRef[]
   artifacts: ArtifactRef[]
   agent_run?: AgentRunRef | null
+  email_card?: EmailCard | null
   reply_to_post_id?: string
   created_at: string
   updated_at: string
@@ -167,6 +168,7 @@ export interface Comment {
   mentions: MentionRef[]
   artifacts: ArtifactRef[]
   replies?: Comment[]
+  email_card?: EmailCard | null
   created_at: string
   updated_at: string
   deleted_at: string | null
@@ -193,6 +195,7 @@ export interface Agent {
   model: string
   system_prompt?: string
   config: unknown
+  tool_permissions?: { allow?: string[] } | null
   mcp_servers?: string[]
   enabled: boolean
   created_at: string
@@ -478,4 +481,32 @@ export interface MailQuarantineItem {
   subject: string
   reason: string
   created_at: string
+}
+
+
+export interface EmailCard {
+  id: string
+  post_id?: string
+  comment_id?: string
+  created_by: Author
+  to: string[]
+  cc: string[]
+  bcc_count: number
+  subject: string
+  body_md: string
+  status: 'queued' | 'sent' | 'failed'
+  created_at: string
+  updated_at: string
+}
+
+
+export interface AgentTool {
+  name: string
+  description: string
+  write: boolean
+}
+
+export interface AgentToolsResponse {
+  items: AgentTool[]
+  default: string[]
 }

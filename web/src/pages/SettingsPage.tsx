@@ -23,6 +23,7 @@ import { Dialog } from '../components/Dialog'
 import { SpaceAgentsDialog } from '../components/SpaceAgentsDialog'
 import { AgentEditorDialog } from '../components/AgentEditorDialog'
 import { MCPPicker } from '../components/MCPPicker'
+import { AgentPermissionsPicker } from '../components/AgentPermissionsPicker'
 import { AgentRunsDialog } from '../components/AgentRunsDialog'
 
 export function SettingsPage() {
@@ -362,6 +363,7 @@ function CreateAgentForm() {
   const [model, setModel] = useState('')
   const [systemPrompt, setSystemPrompt] = useState('')
   const [mcpServers, setMCPServers] = useState<string[]>([])
+  const [toolPermissions, setToolPermissions] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -377,6 +379,7 @@ function CreateAgentForm() {
         model: model.trim(),
         system_prompt: systemPrompt,
         mcp_servers: mcpServers,
+        tool_permissions: { allow: toolPermissions },
       })
       await Promise.allSettled(
         spaces.map((space) =>
@@ -390,6 +393,7 @@ function CreateAgentForm() {
       setModel('')
       setSystemPrompt('')
       setMCPServers([])
+      setToolPermissions([])
       setOpen(false)
       toast('Agent created.', 'success')
     } catch (err) {
@@ -447,6 +451,7 @@ function CreateAgentForm() {
               maxLength={20000}
             />
           </div>
+          <AgentPermissionsPicker selected={toolPermissions} onChange={setToolPermissions} />
           <MCPPicker selected={mcpServers} onChange={setMCPServers} />
           {error && <div className="banner banner-red">{error}</div>}
           <button type="submit" className="btn btn-primary" disabled={busy || !username.trim()}>

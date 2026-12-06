@@ -6,6 +6,7 @@ import { api, errorMessage } from '../lib/api'
 import type { Comment } from '../lib/types'
 import { Avatar } from './Avatar'
 import { ConfirmDialog } from './Dialog'
+import { EmailCard } from './EmailCard'
 import { Markdown } from './Markdown'
 import { Reactions } from './Reactions'
 import { RelativeTime } from './RelativeTime'
@@ -89,6 +90,10 @@ export function CommentItem({ comment, postId, parent, depth = 0, spaceSlug, onR
       </div>
       {deleted ? (
         <div className="comment-body text-faint italic">[deleted]</div>
+      ) : comment.email_card ? (
+        <div className="comment-body">
+          <EmailCard card={comment.email_card} />
+        </div>
       ) : (
         <div className="comment-body">
           <Markdown

@@ -249,15 +249,17 @@ type SpaceAgent struct {
 }
 
 const agentCols = `a.id,a.user_id,u.username,u.display_name,u.avatar_path,a.provider,
-	a.model,a.system_prompt,a.config_json,a.mcp_servers_json,a.enabled,a.created_at`
+	a.model,a.system_prompt,a.config_json,a.mcp_servers_json,a.tool_permissions_json,
+	a.enabled,a.created_at`
 
 func scanAgent(row chainScanner) (*Agent, error) {
 	var a Agent
 	var avatar sql.NullString
 	var enabled int
-	var config, mcp string
+	var config, mcp, toolPerms string
 	if err := row.Scan(&a.ID, &a.UserID, &a.Username, &a.DisplayName, &avatar,
-		&a.Provider, &a.Model, &a.SystemPrompt, &config, &mcp, &enabled, &a.CreatedAt); err != nil {
+		&a.Provider, &a.Model, &a.SystemPrompt, &config, &mcp, &toolPerms,
+		&enabled, &a.CreatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -269,6 +271,7 @@ func scanAgent(row chainScanner) (*Agent, error) {
 	}
 	a.Enabled = enabled == 1
 	a.Config = []byte(config)
+	a.ToolPermissions = []byte(toolPerms)
 	_ = json.Unmarshal([]byte(mcp), &a.MCPServers)
 	if a.MCPServers == nil {
 		a.MCPServers = []string{}
@@ -325,10 +328,10 @@ func (s *Store) ListSpaceAgents(ctx context.Context, spaceID string) ([]SpaceAge
 		var sa SpaceAgent
 		var avatar sql.NullString
 		var enabled, saEnabled int
-		var config, mcp string
+		var config, mcp, toolPerms string
 		if err := rows.Scan(&sa.Agent.ID, &sa.Agent.UserID, &sa.Agent.Username, &sa.Agent.DisplayName,
 			&avatar, &sa.Agent.Provider, &sa.Agent.Model, &sa.Agent.SystemPrompt, &config,
-			&mcp, &enabled, &sa.Agent.CreatedAt, &saEnabled, &sa.ToolPermissions); err != nil {
+			&mcp, &toolPerms, &enabled, &sa.Agent.CreatedAt, &saEnabled, &sa.ToolPermissions); err != nil {
 			return nil, err
 		}
 		if avatar.Valid && avatar.String != "" {
@@ -337,6 +340,7 @@ func (s *Store) ListSpaceAgents(ctx context.Context, spaceID string) ([]SpaceAge
 		}
 		sa.Agent.Enabled = enabled == 1
 		sa.Agent.Config = []byte(config)
+		sa.Agent.ToolPermissions = []byte(toolPerms)
 		_ = json.Unmarshal([]byte(mcp), &sa.Agent.MCPServers)
 		if sa.Agent.MCPServers == nil {
 			sa.Agent.MCPServers = []string{}

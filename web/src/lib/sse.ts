@@ -225,6 +225,11 @@ function applyEvent(queryClient: QueryClient, envelope: SseEnvelope) {
       queryClient.invalidateQueries({ queryKey: ['vault-audit'] })
       break
     }
+    case 'mail.updated': {
+      queryClient.invalidateQueries({ queryKey: ['posts'] })
+      queryClient.invalidateQueries({ queryKey: ['thread'] })
+      break
+    }
     case 'space.updated': {
       queryClient.invalidateQueries({ queryKey: ['me'] })
       break

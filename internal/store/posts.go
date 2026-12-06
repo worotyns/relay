@@ -338,6 +338,10 @@ func (s *Store) hydratePosts(ctx context.Context, posts []*Post, viewerID string
 	if err != nil {
 		return err
 	}
+	cards, err := s.queryMailCards(ctx, "post_id", ph, args)
+	if err != nil {
+		return err
+	}
 	runs, err := s.queryRunsForPosts(ctx, ph, args)
 	if err != nil {
 		return err
@@ -362,6 +366,9 @@ func (s *Store) hydratePosts(ctx context.Context, posts []*Post, viewerID string
 		}
 		if v, ok := secrets[p.ID]; ok {
 			p.Secrets = v
+		}
+		if v, ok := cards[p.ID]; ok {
+			p.EmailCard = v
 		}
 		if v, ok := runs[p.ID]; ok {
 			p.AgentRun = v

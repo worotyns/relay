@@ -269,7 +269,7 @@ It queues SMTP and creates an email card post in the current Space:
 
 - `From`: Relay's configured sender
 - `Reply-To`: `contact+<space>@domain`
-- card shows To/Cc/Subject/Status and the body; Bcc is hidden
+- card shows subject, To/Cc, dynamic Status (queued/sent/failed) and the body; Bcc is hidden
 - requires a Space writer and `manual_send: true`
 
 ### Email limitations

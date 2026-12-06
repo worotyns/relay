@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/worotyns/relay/internal/agents"
 	"github.com/worotyns/relay/internal/store"
 )
 
@@ -17,6 +18,21 @@ func (s *Server) handleListMCPServers(w http.ResponseWriter, r *http.Request) {
 		items = append(items, map[string]string{"id": srv.ID, "name": srv.Name})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleListAgentTools(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	items := make([]map[string]any, 0)
+	for _, tool := range agents.Definitions() {
+		items = append(items, map[string]any{
+			"name": tool.Name, "description": tool.Description, "write": tool.Write,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": items, "default": agents.DefaultAgentToolNames(),
+	})
 }
 
 func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
@@ -36,13 +52,14 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Username     string          `json:"username"`
-		DisplayName  string          `json:"display_name"`
-		Provider     string          `json:"provider"`
-		Model        string          `json:"model"`
-		SystemPrompt string          `json:"system_prompt"`
-		Config       json.RawMessage `json:"config"`
-		MCPServers   []string        `json:"mcp_servers"`
+		Username        string          `json:"username"`
+		DisplayName     string          `json:"display_name"`
+		Provider        string          `json:"provider"`
+		Model           string          `json:"model"`
+		SystemPrompt    string          `json:"system_prompt"`
+		Config          json.RawMessage `json:"config"`
+		MCPServers      []string        `json:"mcp_servers"`
+		ToolPermissions json.RawMessage `json:"tool_permissions"`
 	}
 	if err := decodeJSON(w, r, &in, 256<<10); err != nil {
 		s.fail(w, r, err)
@@ -89,6 +106,18 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		agent, _ = s.store.AgentByID(r.Context(), agent.ID)
 	}
+	if len(in.ToolPermissions) > 0 {
+		perms, err := normalizeToolPermissions(in.ToolPermissions)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if err := s.store.SetAgentToolPermissions(r.Context(), agent.ID, perms); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		agent, _ = s.store.AgentByID(r.Context(), agent.ID)
+	}
 	writeJSON(w, http.StatusCreated, agent)
 }
 
@@ -109,12 +138,13 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		DisplayName  string          `json:"display_name"`
-		Model        string          `json:"model"`
-		SystemPrompt string          `json:"system_prompt"`
-		Config       json.RawMessage `json:"config"`
-		Enabled      *bool           `json:"enabled"`
-		MCPServers   *[]string       `json:"mcp_servers"`
+		DisplayName     string          `json:"display_name"`
+		Model           string          `json:"model"`
+		SystemPrompt    string          `json:"system_prompt"`
+		Config          json.RawMessage `json:"config"`
+		Enabled         *bool           `json:"enabled"`
+		MCPServers      *[]string       `json:"mcp_servers"`
+		ToolPermissions json.RawMessage `json:"tool_permissions"`
 	}
 	if err := decodeJSON(w, r, &in, 256<<10); err != nil {
 		s.fail(w, r, err)
@@ -138,6 +168,18 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.MCPServers != nil {
 		if err := s.store.SetAgentMCPServers(r.Context(), agent.ID, *in.MCPServers); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		agent, _ = s.store.AgentByID(r.Context(), agent.ID)
+	}
+	if len(in.ToolPermissions) > 0 {
+		perms, err := normalizeToolPermissions(in.ToolPermissions)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if err := s.store.SetAgentToolPermissions(r.Context(), agent.ID, perms); err != nil {
 			s.fail(w, r, err)
 			return
 		}
@@ -339,4 +381,20 @@ func (s *Server) validateMCPServers(ids []string) error {
 		}
 	}
 	return nil
+}
+
+func normalizeToolPermissions(raw json.RawMessage) (string, error) {
+	var doc struct {
+		Allow []string `json:"allow"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return "", store.ErrInvalid
+	}
+	for _, name := range doc.Allow {
+		if !agents.IsKnownTool(name) {
+			return "", store.ErrInvalid
+		}
+	}
+	out, _ := json.Marshal(doc)
+	return string(out), nil
 }
