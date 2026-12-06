@@ -141,7 +141,7 @@ Post object:
 ```
 
 `GET /posts/:id` returns `{ post, comments, watching }`: the post plus its top-level
-comments with one level of replies, reactions and authors, in one round trip. Task
+comments with recursive replies, reactions and authors, in one round trip. Task
 toggles are allowed for the author, Space admins and instance admins.
 
 ## Agents

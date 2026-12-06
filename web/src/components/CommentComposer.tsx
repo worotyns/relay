@@ -178,10 +178,7 @@ export function CommentComposer({
     try {
       await api.post(`/posts/${postId}/comments`, {
         content: text,
-        // Threading is one level deep: a reply to a nested reply lands under
-        // its top-level parent, but the mention above still addresses the
-        // person whose comment was clicked.
-        parent_id: target ? (target.parent_id ?? target.id) : null,
+        parent_id: target?.id ?? null,
       })
       setContent('')
       setSuggestion(null)

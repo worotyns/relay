@@ -15,13 +15,12 @@ import { Popover } from './Popover'
 interface CommentItemProps {
   comment: Comment
   postId: string
-  parent: Comment
   depth?: number
   spaceSlug?: string
   onReply: (target: Comment) => void
 }
 
-export function CommentItem({ comment, postId, parent, depth = 0, spaceSlug, onReply }: CommentItemProps) {
+export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: CommentItemProps) {
   const { user, spaces } = useAuth()
   const queryClient = useQueryClient()
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -143,14 +142,13 @@ export function CommentItem({ comment, postId, parent, depth = 0, spaceSlug, onR
         </div>
       )}
       {error && <div className="ml-[30px] text-[10px] text-red">{error}</div>}
-      {comment.replies && comment.replies.length > 0 && depth === 0 && (
-        <ul className="comment-replies">
+      {comment.replies && comment.replies.length > 0 && (
+        <ul className="comment-replies" data-depth={depth + 1}>
           {comment.replies.map((reply) => (
             <CommentItem
               key={reply.id}
               comment={reply}
               postId={postId}
-              parent={parent}
               depth={depth + 1}
               spaceSlug={spaceSlug}
               onReply={onReply}

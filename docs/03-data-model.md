@@ -87,8 +87,8 @@ remain readable by id. Index
 
 ### comments
 `id`, `post_id`, `author_id`, `parent_id` (nullable → top-level comment), `content`,
-`created_at`, `updated_at`, `deleted_at`. One reply level enforced in the service:
-`parent_id` must reference a comment on the same post whose own `parent_id` is null.
+`created_at`, `updated_at`, `deleted_at`. `parent_id` must reference another comment on the same post; the service builds a
+recursive tree (orphans surface at the root).
 
 ### attachments
 `id`, `post_id` nullable, `comment_id` nullable, `vault_note_id` nullable,

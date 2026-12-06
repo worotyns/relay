@@ -190,7 +190,7 @@ type Post struct {
 	_raw          json.RawMessage `json:"-"`
 }
 
-// Comment belongs to a post, with at most one reply level.
+// Comment belongs to a post; ParentID points at the comment being answered.
 type Comment struct {
 	ID          string          `json:"id"`
 	PostID      string          `json:"post_id"`

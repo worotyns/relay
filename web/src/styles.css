@@ -3181,3 +3181,38 @@ hr {
 :root[data-theme="light"] .post-run-reason {
   color: var(--red);
 }
+
+/* Keep deep threads readable: each level adds less indentation than the last. */
+.comment-replies {
+  padding-left: 18px;
+}
+
+.comment-replies .comment-replies {
+  padding-left: 14px;
+}
+
+.comment-replies .comment-replies .comment-replies {
+  padding-left: 10px;
+}
+
+.comment-replies .comment-replies .comment-replies .comment-replies {
+  padding-left: 8px;
+}
+
+@media (max-width: 720px) {
+  .comment-replies {
+    padding-left: 12px;
+  }
+
+  .comment-replies .comment-replies {
+    padding-left: 9px;
+  }
+
+  .comment-replies .comment-replies .comment-replies {
+    padding-left: 7px;
+  }
+
+  .comment-replies .comment-replies .comment-replies .comment-replies {
+    padding-left: 6px;
+  }
+}

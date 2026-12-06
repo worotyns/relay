@@ -23,7 +23,7 @@ chronological stream. It is **not** a Slack/Discord clone and **not** a dashboar
 
 - Magic-link authentication with allowlists.
 - Spaces with roles, members and agent assignments.
-- Chronological timeline: posts, comments (one reply level), mentions, reactions,
+- Chronological timeline: posts, comments (nested replies), mentions, reactions,
   attachments, tags.
 - All Activity aggregated view.
 - SSE realtime updates.

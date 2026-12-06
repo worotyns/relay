@@ -217,7 +217,7 @@ func TestSpaceVisibilityAndWriteRoles(t *testing.T) {
 	}
 }
 
-func TestCommentsOneReplyLevel(t *testing.T) {
+func TestCommentsSupportDeepReplies(t *testing.T) {
 	h := newHarness(t)
 	alice := h.user("alice@example.com")
 	resp, body := alice.do(http.MethodPost, "/api/v1/spaces/general/posts", map[string]any{"content": "root post"})
@@ -249,8 +249,8 @@ func TestCommentsOneReplyLevel(t *testing.T) {
 	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/comments", map[string]any{
 		"content": "reply to reply", "parent_id": reply.ID,
 	})
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("nested reply should fail, got %d %s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("nested reply: %d %s", resp.StatusCode, body)
 	}
 
 	resp, body = alice.do(http.MethodGet, "/api/v1/posts/"+post.ID, nil)
@@ -259,13 +259,21 @@ func TestCommentsOneReplyLevel(t *testing.T) {
 	}
 	thread := decode[struct {
 		Comments []struct {
+			ID      string `json:"id"`
 			Replies []struct {
-				ID string `json:"id"`
+				ID      string `json:"id"`
+				Replies []struct {
+					ID string `json:"id"`
+				} `json:"replies"`
 			} `json:"replies"`
 		} `json:"comments"`
 	}](t, body)
-	if len(thread.Comments) != 1 || len(thread.Comments[0].Replies) != 1 {
+	if len(thread.Comments) != 1 || len(thread.Comments[0].Replies) != 1 ||
+		len(thread.Comments[0].Replies[0].Replies) != 1 {
 		t.Fatalf("unexpected thread shape: %s", body)
+	}
+	if thread.Comments[0].Replies[0].Replies[0].ID == "" {
+		t.Fatalf("deep reply missing: %s", body)
 	}
 }
 

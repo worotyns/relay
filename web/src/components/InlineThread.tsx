@@ -91,7 +91,6 @@ export function InlineThread({ postId, spaceSlug, onCollapse }: InlineThreadProp
             <CommentItem
               key={comment.id}
               comment={comment}
-              parent={comment}
               postId={postId}
               spaceSlug={spaceSlug}
               onReply={(parent) => openComposer(parent)}

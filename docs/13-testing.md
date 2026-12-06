@@ -10,7 +10,7 @@ Nothing is "done" without a test or a recorded manual verification.
 | Sessions | expiry, logout, hashed tokens, last_seen throttling |
 | Spaces | shared visibility read; write denied for non-member/read-only; role overrides; archive read-only |
 | Posts | create/edit/delete, markdown length limits, tag attach, cursor pagination, idempotent replay |
-| Comments | one-level nesting enforced; reply to reply rejected; permissions; soft delete tombstones |
+| Comments | deep nested replies; parent must be in the same post; permissions; soft delete tombstones |
 | Mentions | resolution to users and agents; unresolved ignored; agent job created in same transaction; depth limit |
 | Reactions | unique per user/emoji, toggle, counts |
 | Media | MIME/size validation, random keys, auth required, orphan cleanup |
@@ -32,7 +32,7 @@ Tests are in `internal/server/server_test.go`; extend them for every permission 
 - Space switching persists and updates the stream query.
 - Stream: renders posts/agents/tags/attachments, j/k selection, open thread.
 - Composer: create post, draft restore, offline queue, idempotent replay.
-- Comments: create, reply, one-level display.
+- Comments: create, reply to replies, recursive display.
 - Mobile layout: no horizontal scroll, touch targets, thread view back.
 - PWA: manifest valid, SW registered, shell offline, install prompt action.
 - Vault: key generation, encrypt/decrypt, wrong recipient fails, locked state, auto-lock.

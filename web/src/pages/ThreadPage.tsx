@@ -182,7 +182,6 @@ export function ThreadPage() {
                 <CommentItem
                   key={comment.id}
                   comment={comment}
-                  parent={comment}
                   postId={postId}
                   spaceSlug={slug}
                   onReply={(parent) => {

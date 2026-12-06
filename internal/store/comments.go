@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// CreateCommentInput describes a comment or one-level reply.
+// CreateCommentInput describes a comment or a reply to any comment.
 type CreateCommentInput struct {
 	PostID         string
 	AuthorID       string
@@ -64,11 +64,10 @@ func (s *Store) CreateComment(ctx context.Context, in CreateCommentInput) (*Comm
 		}
 		if in.ParentID != nil {
 			var parentPost, parentAuthor, parentAuthorType string
-			var parentID sql.NullString
 			var parentDeleted sql.NullString
-			err := tx.QueryRowContext(ctx, `SELECT c.post_id,c.parent_id,c.author_id,u.user_type,c.deleted_at
+			err := tx.QueryRowContext(ctx, `SELECT c.post_id,c.author_id,u.user_type,c.deleted_at
 				FROM comments c JOIN users u ON u.id = c.author_id WHERE c.id = ?`, *in.ParentID).
-				Scan(&parentPost, &parentID, &parentAuthor, &parentAuthorType, &parentDeleted)
+				Scan(&parentPost, &parentAuthor, &parentAuthorType, &parentDeleted)
 			if errors.Is(err, sql.ErrNoRows) {
 				return invalid("parent comment not found")
 			}
@@ -80,9 +79,6 @@ func (s *Store) CreateComment(ctx context.Context, in CreateCommentInput) (*Comm
 			}
 			if parentDeleted.Valid {
 				return invalid("cannot reply to a deleted comment")
-			}
-			if parentID.Valid {
-				return invalid("only one reply level is supported; reply to the top-level comment")
 			}
 			if parentAuthorType == "agent" && parentAuthor != in.AuthorID {
 				implicitUserID = parentAuthor
@@ -163,7 +159,7 @@ func scanComment(row chainScanner) (*Comment, error) {
 	return &c, nil
 }
 
-// ListComments returns a thread: top-level comments with one reply level.
+// ListComments returns a thread as a recursive comment tree.
 func (s *Store) ListComments(ctx context.Context, postID, viewerID string) ([]Comment, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT c.id,c.post_id,c.parent_id,c.author_id,
 		u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at
@@ -191,27 +187,38 @@ func (s *Store) ListComments(ctx context.Context, postID, viewerID string) ([]Co
 }
 
 func nestComments(all []*Comment) []Comment {
-	top := []*Comment{}
-	byID := map[string]*Comment{}
+	byID := make(map[string]*Comment, len(all))
 	for _, c := range all {
-		if c.ParentID == nil {
-			top = append(top, c)
-			byID[c.ID] = c
-		}
+		byID[c.ID] = c
 	}
+	children := make(map[string][]*Comment, len(all))
+	roots := make([]*Comment, 0, len(all))
 	for _, c := range all {
 		if c.ParentID == nil {
+			roots = append(roots, c)
 			continue
 		}
-		if parent, ok := byID[*c.ParentID]; ok {
-			parent.Replies = append(parent.Replies, *c)
-		} else {
-			top = append(top, c)
+		parent, ok := byID[*c.ParentID]
+		if !ok || parent == c {
+			// Orphaned or self-referencing rows stay visible at the root.
+			roots = append(roots, c)
+			continue
 		}
+		children[parent.ID] = append(children[parent.ID], c)
 	}
-	out := make([]Comment, 0, len(top))
-	for _, c := range top {
-		out = append(out, *c)
+
+	var build func(*Comment) Comment
+	build = func(c *Comment) Comment {
+		out := *c
+		out.Replies = nil
+		for _, child := range children[c.ID] {
+			out.Replies = append(out.Replies, build(child))
+		}
+		return out
+	}
+	out := make([]Comment, 0, len(roots))
+	for _, c := range roots {
+		out = append(out, build(c))
 	}
 	return out
 }

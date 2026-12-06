@@ -30,7 +30,7 @@
 | Auth | `internal/auth` | magic links, sessions, API tokens, CSRF, rate limits |
 | Spaces | `internal/spaces` | spaces, members, roles |
 | Timeline | `internal/timeline` | posts, tags, cursor pagination |
-| Comments | `internal/comments` | one-level threads, reactions |
+| Comments | `internal/comments` | recursive threads, reactions |
 | Mentions | `internal/mentions` | `@username` resolution and notification fan-out |
 | Media | `internal/media` | upload validation, attachment lifecycle |
 | Storage | `internal/storage` | local + S3/Tigris drivers, presigning |
