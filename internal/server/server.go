@@ -226,6 +226,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/agents/{id}", s.handleGetAgent)
 	mux.HandleFunc("PATCH /api/v1/agents/{id}", s.handleUpdateAgent)
 	mux.HandleFunc("POST /api/v1/agents/{id}/invoke", s.handleInvokeAgent)
+	mux.HandleFunc("POST /api/v1/posts/{id}/agent-comments", s.handleAgentComment)
 	mux.HandleFunc("GET /api/v1/agents/{id}/runs", s.handleAgentRuns)
 	mux.HandleFunc("GET /api/v1/agent-runs/{id}", s.handleGetRun)
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/cancel", s.handleCancelRun)

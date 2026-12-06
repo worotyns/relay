@@ -281,6 +281,72 @@ func (s *Server) handleInvokeAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, run)
 }
 
+func (s *Server) handleAgentComment(w http.ResponseWriter, r *http.Request) {
+	u := s.requireUser(w, r)
+	if u == nil {
+		return
+	}
+	if !s.requireScope(w, r, "comments:write") {
+		return
+	}
+	post, err := s.store.GetPost(r.Context(), r.PathValue("id"), u.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	sp, _, ok := s.spaceFor(w, r, post.Space.Slug, true)
+	if !ok {
+		return
+	}
+	var in struct {
+		AgentID  string  `json:"agent_id"`
+		ParentID *string `json:"parent_id"`
+		Content  string  `json:"content"`
+	}
+	if err := decodeJSON(w, r, &in, 64<<10); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	agent, err := s.store.AgentByID(r.Context(), in.AgentID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !agent.Enabled {
+		writeError(w, r, http.StatusConflict, "conflict", "Agent is disabled.")
+		return
+	}
+	enabled, _, err := s.store.SpaceAgentEnabled(r.Context(), sp.ID, agent.ID)
+	if err != nil || !enabled {
+		writeError(w, r, http.StatusForbidden, "forbidden", "Agent is not assigned to this Space.")
+		return
+	}
+	content := strings.TrimSpace(in.Content)
+	if content == "" {
+		writeError(w, r, http.StatusBadRequest, "validation_failed", "Content is required.")
+		return
+	}
+	if !strings.Contains(strings.ToLower(content), "@"+strings.ToLower(agent.Username)) {
+		content = "@" + agent.Username + " " + content
+	}
+	comment, err := s.store.CreateComment(r.Context(), store.CreateCommentInput{
+		PostID: post.ID, AuthorID: u.ID, ParentID: in.ParentID, Content: content,
+		MaxAgentDepth: s.cfg.Agents.MaxAgentDepth,
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// Deliberately no mention/email/push notifications: this is an internal
+	// instruction to the agent, not a message to the email guest. The agent run
+	// is already enqueued by mention resolution inside CreateComment.
+	_, _ = s.events.Emit(r.Context(), "comment.created", sp.ID, u.ID, map[string]any{
+		"post_id": post.ID,
+		"comment": comment,
+	})
+	writeJSON(w, http.StatusCreated, comment)
+}
+
 func (s *Server) handleAgentRuns(w http.ResponseWriter, r *http.Request) {
 	if s.requireUser(w, r) == nil {
 		return

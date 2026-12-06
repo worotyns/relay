@@ -196,8 +196,23 @@ export function CommentComposer({
   // Replying to someone should trigger them even when the typing box starts
   // without an @. A visible mention also matches the "replying to" label.
   useEffect(() => {
+    if (!agentMode) return
+    setContent((current) => (current.trim() ? current : '@'))
+    requestAnimationFrame(() => {
+      const el = textareaRef.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(1, 1)
+      setSuggestion(detectSuggestion('@', 1))
+    })
+    // Only when the agent editor is opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentMode])
+
+  useEffect(() => {
     if (agentMode) return
-    const username = target?.author.username ?? mentionAuthor
+    const username =
+      target?.author.user_type === 'guest' ? mentionAuthor : (target?.author.username ?? mentionAuthor)
     if (!username || prefilled.current === username) return
     prefilled.current = username
     setContent((prev) => (prev.trim() ? prev : `@${username} `))
@@ -241,11 +256,10 @@ export function CommentComposer({
       }
       setBusy(true)
       try {
-        await api.post(`/agents/${selected.agent.id}/invoke`, {
-          space_slug: spaceSlug,
-          post_id: postId,
-          comment_id: target.id,
-          prompt: text,
+        await api.post(`/posts/${postId}/agent-comments`, {
+          agent_id: selected.agent.id,
+          parent_id: target.id,
+          content: text,
         })
         setContent('')
         setSuggestion(null)
@@ -253,7 +267,7 @@ export function CommentComposer({
         await queryClient.invalidateQueries({ queryKey: ['thread', postId] })
         await queryClient.invalidateQueries({ queryKey: ['posts'] })
         onPosted?.()
-        toast('Agent reply queued. It will prepare a draft for approval.', 'success')
+        toast('Comment posted. The agent is preparing a draft.', 'success')
       } catch (err) {
         setError(errorMessage(err))
       } finally {
