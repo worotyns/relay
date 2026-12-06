@@ -1,6 +1,9 @@
 import '@fontsource/monaspace-argon/400.css'
 import '@fontsource/monaspace-argon/500.css'
 import '@fontsource/monaspace-argon/700.css'
+import '@fontsource/monaspace-krypton/400.css'
+import '@fontsource/monaspace-krypton/500.css'
+import '@fontsource/monaspace-krypton/700.css'
 import './styles.css'
 
 import { StrictMode } from 'react'

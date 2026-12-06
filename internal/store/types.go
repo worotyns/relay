@@ -206,6 +206,8 @@ type Comment struct {
 	Collections []CollectionRef `json:"collections"`
 	EmailCard   *EmailCard      `json:"email_card,omitempty"`
 	Replies     []Comment       `json:"replies,omitempty"`
+	ArchivedAt  *string         `json:"archived_at,omitempty"`
+	ArchivedBy  *string         `json:"archived_by,omitempty"`
 	CreatedAt   string          `json:"created_at"`
 	UpdatedAt   string          `json:"updated_at"`
 	DeletedAt   *string         `json:"deleted_at"`

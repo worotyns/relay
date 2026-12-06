@@ -21,10 +21,11 @@ export function ThreadPage() {
   const [focusSignal, setFocusSignal] = useState(0)
   const [watchBusy, setWatchBusy] = useState(false)
   const [pinBusy, setPinBusy] = useState(false)
+  const [showArchived, setShowArchived] = useState(false)
 
   const query = useQuery({
-    queryKey: ['thread', postId],
-    queryFn: () => api.get<Thread>(`/posts/${postId}`),
+    queryKey: ['thread', postId, showArchived],
+    queryFn: () => api.get<Thread>(`/posts/${postId}${showArchived ? '?archived=1' : ''}`),
     enabled: Boolean(postId),
   })
 
@@ -41,7 +42,7 @@ export function ThreadPage() {
     try {
       if (thread.watching) await api.del(`/posts/${postId}/watch`)
       else await api.post(`/posts/${postId}/watch`)
-      queryClient.setQueryData<Thread>(['thread', postId], { ...thread, watching: !thread.watching })
+      queryClient.setQueryData<Thread>(['thread', postId, showArchived], { ...thread, watching: !thread.watching })
     } catch {
       // Keep the previous state; the next refetch will reconcile.
     } finally {
@@ -133,6 +134,17 @@ export function ThreadPage() {
               {thread.watching ? <Bell size={11} /> : <BellOff size={11} />}
               {thread.watching ? 'watching' : 'watch'}
             </button>
+            {Boolean(user?.is_instance_admin || space?.role === 'admin') && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-pressed={showArchived}
+                onClick={() => setShowArchived((value) => !value)}
+              >
+                <Archive size={11} />
+                {showArchived ? 'hide archived' : 'archived'}
+              </button>
+            )}
             {canPin && (
               <button type="button" className="btn btn-sm" onClick={() => void togglePin()} disabled={pinBusy}>
                 {thread.post.pinned_at ? <PinOff size={11} /> : <Pin size={11} />}

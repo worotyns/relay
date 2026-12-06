@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { MoreHorizontal, Pencil, Reply, Sparkles, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, MoreHorizontal, Pencil, Reply, Sparkles, Trash2 } from 'lucide-react'
 import { useAuth } from '../app/AuthContext'
 import { api, errorMessage } from '../lib/api'
+import { cn } from '../lib/utils'
 import type { Comment } from '../lib/types'
 import { Avatar } from './Avatar'
 import { ConfirmDialog } from './Dialog'
@@ -24,6 +25,7 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug }: CommentIt
   const { user, spaces } = useAuth()
   const queryClient = useQueryClient()
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [archiving, setArchiving] = useState(false)
   const [editing, setEditing] = useState(false)
   const [replyOpen, setReplyOpen] = useState(false)
   const [agentOpen, setAgentOpen] = useState(false)
@@ -40,6 +42,7 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug }: CommentIt
   const canModify = Boolean(user && (comment.author.id === user.id || user.is_instance_admin))
   const canToggleTask = Boolean(user && (canModify || isSpaceAdmin))
   const canEdit = canModify && !comment.email_card
+  const canArchive = Boolean(user && (canModify || isSpaceAdmin))
 
   useEffect(() => {
     if (!editing) setEditContent(comment.content)
@@ -48,6 +51,21 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug }: CommentIt
   useEffect(() => {
     if (editing) editRef.current?.focus()
   }, [editing])
+
+  const toggleArchive = async () => {
+    setArchiving(true)
+    setError(null)
+    try {
+      if (comment.archived_at) await api.del(`/comments/${comment.id}/archive`)
+      else await api.post(`/comments/${comment.id}/archive`)
+      await queryClient.invalidateQueries({ queryKey: ['thread', postId] })
+      await queryClient.invalidateQueries({ queryKey: ['posts'] })
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setArchiving(false)
+    }
+  }
 
   const saveEdit = async () => {
     const text = editContent.trim()
@@ -106,6 +124,7 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug }: CommentIt
         </span>
         {isAgent && <span className="agent-pill">AGENT</span>}
         {isGuest && <span className="guest-pill">EMAIL GUEST</span>}
+        {comment.archived_at && <span className="archived-pill">ARCHIVED</span>}
         <RelativeTime iso={comment.created_at} className="post-time" />
         <span className="flex-1" />
         {!deleted && (
@@ -132,6 +151,12 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug }: CommentIt
                   >
                     <Pencil size={13} />
                     Edit comment
+                  </button>
+                )}
+                {canArchive && (
+                  <button type="button" role="menuitem" className="menu-item" onClick={() => void toggleArchive()} disabled={archiving}>
+                    {comment.archived_at ? <ArchiveRestore size={13} /> : <Archive size={13} />}
+                    {comment.archived_at ? 'Restore comment' : 'Archive comment'}
                   </button>
                 )}
                 {canModify && (
@@ -193,7 +218,7 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug }: CommentIt
           <EmailCard card={comment.email_card} spaceSlug={spaceSlug} postId={postId} />
         </div>
       ) : (
-        <div className="comment-body">
+        <div className={cn('comment-body', isAgent && 'agent-text')}>
           <Markdown
             usernames={comment.mentions?.map((m) => m.username)}
             artifacts={comment.artifacts}

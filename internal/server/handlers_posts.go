@@ -452,7 +452,22 @@ func (s *Server) handleGetPost(w http.ResponseWriter, r *http.Request) {
 	if u == nil {
 		return
 	}
-	thread, err := s.store.GetThread(r.Context(), r.PathValue("id"), u.ID)
+	includeArchived := r.URL.Query().Get("archived") == "1"
+	if includeArchived {
+		post, err := s.store.GetPost(r.Context(), r.PathValue("id"), u.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		sp, _, ok := s.spaceFor(w, r, post.Space.Slug, false)
+		if !ok {
+			return
+		}
+		if !u.IsInstanceAdmin && sp.Role != "admin" {
+			includeArchived = false
+		}
+	}
+	thread, err := s.store.GetThreadArchived(r.Context(), r.PathValue("id"), u.ID, includeArchived)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -613,6 +628,46 @@ func (s *Server) handleUpdateComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = s.events.Emit(r.Context(), "comment.updated", "", u.ID, updated)
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleArchiveComment(w http.ResponseWriter, r *http.Request) {
+	s.archiveComment(w, r, true)
+}
+
+func (s *Server) handleUnarchiveComment(w http.ResponseWriter, r *http.Request) {
+	s.archiveComment(w, r, false)
+}
+
+func (s *Server) archiveComment(w http.ResponseWriter, r *http.Request, archived bool) {
+	u := s.requireUser(w, r)
+	if u == nil {
+		return
+	}
+	if !s.requireScope(w, r, "comments:write") {
+		return
+	}
+	comment, err := s.store.GetComment(r.Context(), r.PathValue("id"), u.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	post, err := s.store.GetPost(r.Context(), comment.PostID, u.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	sp, _, ok := s.spaceFor(w, r, post.Space.Slug, false)
+	if !ok {
+		return
+	}
+	isAdmin := u.IsInstanceAdmin || sp.Role == "admin"
+	updated, err := s.store.SetCommentArchived(r.Context(), comment.ID, u.ID, isAdmin, archived)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	_, _ = s.events.Emit(r.Context(), "comment.updated", sp.ID, u.ID, updated)
 	writeJSON(w, http.StatusOK, updated)
 }
 

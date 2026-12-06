@@ -117,7 +117,8 @@ func (s *Store) CreateComment(ctx context.Context, in CreateCommentInput) (*Comm
 func (s *Store) GetComment(ctx context.Context, id, viewerID string) (*Comment, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT c.id,c.post_id,c.parent_id,c.author_id,
 		u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,
-		CASE WHEN u.is_email_guest = 1 THEN u.email ELSE '' END,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at
+		CASE WHEN u.is_email_guest = 1 THEN u.email ELSE '' END,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at,
+		c.archived_at,c.archived_by
 		FROM comments c JOIN users u ON u.id = c.author_id WHERE c.id = ?`, id)
 	c, err := scanComment(row)
 	if err != nil {
@@ -131,10 +132,10 @@ func (s *Store) GetComment(ctx context.Context, id, viewerID string) (*Comment, 
 
 func scanComment(row chainScanner) (*Comment, error) {
 	var c Comment
-	var parent, avatar, deleted sql.NullString
+	var parent, avatar, deleted, archivedAt, archivedBy sql.NullString
 	err := row.Scan(&c.ID, &c.PostID, &parent, &c.Author.ID, &c.Author.Username,
 		&c.Author.DisplayName, &c.Author.UserType, &c.Author.Email, &avatar, &c.Content,
-		&c.CreatedAt, &c.UpdatedAt, &deleted)
+		&c.CreatedAt, &c.UpdatedAt, &deleted, &archivedAt, &archivedBy)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -152,6 +153,12 @@ func scanComment(row chainScanner) (*Comment, error) {
 		c.DeletedAt = &deleted.String
 		c.Content = "[deleted]"
 	}
+	if archivedAt.Valid {
+		c.ArchivedAt = &archivedAt.String
+	}
+	if archivedBy.Valid {
+		c.ArchivedBy = &archivedBy.String
+	}
 	c.Attachments = []Attachment{}
 	c.Reactions = []Reaction{}
 	c.Mentions = []MentionRef{}
@@ -160,11 +167,16 @@ func scanComment(row chainScanner) (*Comment, error) {
 	return &c, nil
 }
 
-// ListComments returns a thread as a recursive comment tree.
+// ListComments returns the active comment tree for a post.
 func (s *Store) ListComments(ctx context.Context, postID, viewerID string) ([]Comment, error) {
+	return s.listComments(ctx, postID, viewerID, false)
+}
+
+func (s *Store) listComments(ctx context.Context, postID, viewerID string, includeArchived bool) ([]Comment, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT c.id,c.post_id,c.parent_id,c.author_id,
 		u.username,u.display_name,CASE WHEN u.is_email_guest = 1 THEN 'guest' ELSE u.user_type END,
-		CASE WHEN u.is_email_guest = 1 THEN u.email ELSE '' END,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at
+		CASE WHEN u.is_email_guest = 1 THEN u.email ELSE '' END,u.avatar_path,c.content,c.created_at,c.updated_at,c.deleted_at,
+		c.archived_at,c.archived_by
 		FROM comments c JOIN users u ON u.id = c.author_id
 		WHERE c.post_id = ? ORDER BY c.created_at ASC, c.id ASC`, postID)
 	if err != nil {
@@ -185,10 +197,10 @@ func (s *Store) ListComments(ctx context.Context, postID, viewerID string) ([]Co
 	if err := s.hydrateComments(ctx, all, viewerID); err != nil {
 		return nil, err
 	}
-	return nestComments(all), nil
+	return nestComments(all, includeArchived), nil
 }
 
-func nestComments(all []*Comment) []Comment {
+func nestComments(all []*Comment, includeArchived bool) []Comment {
 	byID := make(map[string]*Comment, len(all))
 	for _, c := range all {
 		byID[c.ID] = c
@@ -214,24 +226,65 @@ func nestComments(all []*Comment) []Comment {
 		out := *c
 		out.Replies = nil
 		for _, child := range children[c.ID] {
+			if !includeArchived && child.ArchivedAt != nil {
+				continue
+			}
 			out.Replies = append(out.Replies, build(child))
 		}
 		return out
 	}
 	out := make([]Comment, 0, len(roots))
 	for _, c := range roots {
+		if !includeArchived && c.ArchivedAt != nil {
+			continue
+		}
 		out = append(out, build(c))
 	}
 	return out
 }
 
-// GetThread returns a post and its comments in one call.
+// SetCommentArchived hides/restores a comment and its replies.
+func (s *Store) SetCommentArchived(ctx context.Context, commentID, actorID string, isAdmin, archived bool) (*Comment, error) {
+	var authorID string
+	var deleted sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT author_id,deleted_at FROM comments WHERE id = ?`, commentID).
+		Scan(&authorID, &deleted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if deleted.Valid {
+		return nil, ErrNotFound
+	}
+	if authorID != actorID && !isAdmin {
+		return nil, ErrForbidden
+	}
+	var archivedAt, archivedBy any
+	if archived {
+		archivedAt = Now()
+		archivedBy = actorID
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE comments SET archived_at = ?, archived_by = ?,
+		updated_at = ? WHERE id = ?`, archivedAt, archivedBy, Now(), commentID); err != nil {
+		return nil, err
+	}
+	return s.GetComment(ctx, commentID, actorID)
+}
+
+// GetThread returns a post and its active comments in one call.
 func (s *Store) GetThread(ctx context.Context, postID, viewerID string) (*Thread, error) {
+	return s.GetThreadArchived(ctx, postID, viewerID, false)
+}
+
+// GetThreadArchived can include archived comments for admins.
+func (s *Store) GetThreadArchived(ctx context.Context, postID, viewerID string, includeArchived bool) (*Thread, error) {
 	p, err := s.GetPost(ctx, postID, viewerID)
 	if err != nil {
 		return nil, err
 	}
-	comments, err := s.ListComments(ctx, postID, viewerID)
+	comments, err := s.listComments(ctx, postID, viewerID, includeArchived)
 	if err != nil {
 		return nil, err
 	}

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, BellOff, ChevronUp, MessageSquare } from 'lucide-react'
+import { Archive, Bell, BellOff, ChevronUp, MessageSquare } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { useAuth } from '../app/AuthContext'
 import { api, errorMessage } from '../lib/api'
 import type { Comment, Thread } from '../lib/types'
 import { pluralize } from '../lib/utils'
@@ -17,14 +18,16 @@ interface InlineThreadProps {
 /** Inline comments under a stream row — no navigation required. */
 export function InlineThread({ postId, spaceSlug, onCollapse }: InlineThreadProps) {
   const queryClient = useQueryClient()
+  const { user, spaces } = useAuth()
+  const [showArchived, setShowArchived] = useState(false)
   const [target, setTarget] = useState<Comment | null>(null)
   const [composerOpen, setComposerOpen] = useState(false)
   const [focusSignal, setFocusSignal] = useState(0)
   const [watchBusy, setWatchBusy] = useState(false)
 
   const query = useQuery({
-    queryKey: ['thread', postId],
-    queryFn: () => api.get<Thread>(`/posts/${postId}`),
+    queryKey: ['thread', postId, showArchived],
+    queryFn: () => api.get<Thread>(`/posts/${postId}${showArchived ? '?archived=1' : ''}`),
   })
 
   const thread = query.data
@@ -42,7 +45,7 @@ export function InlineThread({ postId, spaceSlug, onCollapse }: InlineThreadProp
     try {
       if (thread.watching) await api.del(`/posts/${postId}/watch`)
       else await api.post(`/posts/${postId}/watch`)
-      queryClient.setQueryData<Thread>(['thread', postId], {
+      queryClient.setQueryData<Thread>(['thread', postId, showArchived], {
         ...thread,
         watching: !thread.watching,
       })
@@ -59,6 +62,17 @@ export function InlineThread({ postId, spaceSlug, onCollapse }: InlineThreadProp
           {thread ? pluralize(thread.post.comment_count, 'reply', 'replies') : 'loading replies…'}
         </span>
         <span className="flex-1" />
+        {thread && (user?.is_instance_admin || spaces.find((space) => space.slug === spaceSlug)?.role === 'admin') && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-pressed={showArchived}
+            onClick={() => setShowArchived((value) => !value)}
+          >
+            <Archive size={11} />
+            {showArchived ? 'hide archived' : 'archived'}
+          </button>
+        )}
         {thread && (
           <button
             type="button"

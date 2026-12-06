@@ -17,6 +17,7 @@
 
   --font-mono: "Monaspace Argon", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --font-sans: "Monaspace Argon", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-agent: "Monaspace Krypton", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   --radius-control: 4px;
   --radius-container: 6px;
@@ -3392,4 +3393,27 @@ hr {
 
 .email-card-actions .text-faint {
   margin-right: auto;
+}
+
+.archived-pill {
+  color: var(--yellow);
+  border: 1px solid color-mix(in srgb, var(--yellow) 45%, var(--border));
+  border-radius: 999px;
+  padding: 0 5px;
+  font-size: 8px;
+  letter-spacing: 0.06em;
+}
+
+/* Monaspace Krypton for agent-authored prose. */
+.agent-text {
+  font-family: var(--font-agent);
+  color: var(--fg-muted);
+  --fg: var(--fg-muted);
+}
+
+
+/* Code ligatures from Monaspace. */
+code, pre, kbd, textarea, .mono-block, .artifact-editor-pane textarea {
+  font-variant-ligatures: contextual common-ligatures;
+  font-feature-settings: "calt" 1, "liga" 1;
 }

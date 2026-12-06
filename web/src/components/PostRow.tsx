@@ -443,7 +443,7 @@ export function PostRow({
         <EmailCard card={post.email_card} spaceSlug={post.space.slug} postId={post.id} />
       ) : (
         post.content && (
-          <div className="post-body">
+          <div className={cn('post-body', isAgent && 'agent-text')}>
             <Markdown
               usernames={post.mentions?.map((m) => m.username)}
               artifacts={post.artifacts}
