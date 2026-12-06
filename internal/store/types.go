@@ -284,6 +284,82 @@ type MentionItem struct {
 	CreatedAt   string  `json:"created_at"`
 }
 
+// Collection is a schema-backed dataset owned by a Space.
+type Collection struct {
+	ID                   string          `json:"id"`
+	SpaceID              string          `json:"space_id"`
+	SpaceSlug            string          `json:"space_slug"`
+	Slug                 string          `json:"slug"`
+	Name                 string          `json:"name"`
+	Description          string          `json:"description"`
+	Schema               json.RawMessage `json:"schema"`
+	CurrentSchemaVersion int             `json:"current_schema_version"`
+	CreatedBy            Author          `json:"created_by"`
+	ItemCount            int             `json:"item_count"`
+	CreatedAt            string          `json:"created_at"`
+	UpdatedAt            string          `json:"updated_at"`
+	ArchivedAt           *string         `json:"archived_at"`
+}
+
+// CollectionItem is one validated row in a collection. Item is the stored JSON
+// object; SchemaVersion is the schema it was validated against.
+type CollectionItem struct {
+	ID              string          `json:"id"`
+	CollectionID    string          `json:"collection_id"`
+	SchemaVersion   int             `json:"schema_version"`
+	Item            json.RawMessage `json:"item"`
+	CreatedBy       Author          `json:"created_by"`
+	SourcePostID    *string         `json:"source_post_id"`
+	SourceCommentID *string         `json:"source_comment_id"`
+	CreatedAt       string          `json:"created_at"`
+	UpdatedAt       string          `json:"updated_at"`
+	DeletedAt       *string         `json:"deleted_at"`
+	SpaceID         string          `json:"-"`
+	SpaceSlug       string          `json:"-"`
+}
+
+// CollectionSort is one safe ORDER BY clause.
+type CollectionSort struct {
+	Field string `json:"field"`
+	Dir   string `json:"dir"`
+}
+
+// CollectionAggregate asks for one count/sum/avg/min/max/group_by result.
+type CollectionAggregate struct {
+	Op    string `json:"op"`
+	Field string `json:"field,omitempty"`
+}
+
+// CollectionQuery is the safe, whitelisted query contract.
+type CollectionQuery struct {
+	Filter    map[string]any        `json:"filter,omitempty"`
+	Sort      []CollectionSort      `json:"sort,omitempty"`
+	Limit     int                   `json:"limit,omitempty"`
+	Offset    int                   `json:"offset,omitempty"`
+	Aggregate []CollectionAggregate `json:"aggregate,omitempty"`
+}
+
+// CollectionGroup is one group_by bucket.
+type CollectionGroup struct {
+	Value any `json:"value"`
+	Count int `json:"count"`
+}
+
+// CollectionAggregateResult is one aggregate value.
+type CollectionAggregateResult struct {
+	Op     string            `json:"op"`
+	Field  string            `json:"field,omitempty"`
+	Value  any               `json:"value,omitempty"`
+	Groups []CollectionGroup `json:"groups,omitempty"`
+}
+
+// CollectionQueryResult is the full query response.
+type CollectionQueryResult struct {
+	Items      []CollectionItem            `json:"items"`
+	Aggregates []CollectionAggregateResult `json:"aggregates"`
+	Total      int                         `json:"total"`
+}
+
 // PostSecret is client-side encrypted content attached to a post. EncryptedPayload
 // is only populated by GetPostSecret; list responses expose metadata only.
 type PostSecret struct {

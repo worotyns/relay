@@ -195,6 +195,80 @@ export interface SpaceAgent {
   tool_permissions: string
 }
 
+export type JsonSchema = Record<string, unknown>
+
+export interface Collection {
+  id: string
+  space_id: string
+  space_slug: string
+  slug: string
+  name: string
+  description: string
+  schema: JsonSchema
+  current_schema_version: number
+  created_by: Author
+  item_count: number
+  created_at: string
+  updated_at: string
+  archived_at: string | null
+}
+
+export interface CollectionItem {
+  id: string
+  collection_id: string
+  schema_version: number
+  item: Record<string, unknown>
+  created_by: Author
+  source_post_id: string | null
+  source_comment_id: string | null
+  created_at: string
+  updated_at: string
+  deleted_at: string | null
+}
+
+export interface CollectionSort {
+  field: string
+  dir: 'asc' | 'desc'
+}
+
+export interface CollectionAggregate {
+  op: 'count' | 'sum' | 'avg' | 'min' | 'max' | 'group_by'
+  field?: string
+}
+
+export interface CollectionGroup {
+  value: unknown
+  count: number
+}
+
+export interface CollectionAggregateResult {
+  op: string
+  field?: string
+  value?: unknown
+  groups?: CollectionGroup[]
+}
+
+export interface CollectionQueryRequest {
+  filter?: Record<string, unknown>
+  sort?: CollectionSort[]
+  limit?: number
+  offset?: number
+  aggregate?: CollectionAggregate[]
+}
+
+export interface CollectionQueryResult {
+  items: CollectionItem[]
+  aggregates: CollectionAggregateResult[]
+  total: number
+}
+
+export interface CollectionItemsPage {
+  items: CollectionItem[]
+  total: number
+  limit: number
+  offset: number
+}
+
 export interface PublicKey {
   id: string
   user_id: string

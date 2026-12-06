@@ -24,6 +24,12 @@ const SettingsPage = lazy(() =>
 const ThreadPage = lazy(() =>
   import('../pages/ThreadPage').then((module) => ({ default: module.ThreadPage })),
 )
+const CollectionsPage = lazy(() =>
+  import('../pages/CollectionsPage').then((module) => ({ default: module.CollectionsPage })),
+)
+const CollectionPage = lazy(() =>
+  import('../pages/CollectionPage').then((module) => ({ default: module.CollectionPage })),
+)
 
 export function App() {
   return (
@@ -37,6 +43,22 @@ export function App() {
               <Route path="/" element={<HomeRedirect />} />
               <Route path="/all" element={<AllActivityPage />} />
               <Route path="/s/:slug" element={<StreamPage />} />
+              <Route
+                path="/s/:slug/collections"
+                element={
+                  <Suspense fallback={<div className="empty-state">loading collections…</div>}>
+                    <CollectionsPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/s/:slug/collections/:collection"
+                element={
+                  <Suspense fallback={<div className="empty-state">loading collection…</div>}>
+                    <CollectionPage />
+                  </Suspense>
+                }
+              />
               <Route
                 path="/s/:slug/p/:postId"
                 element={

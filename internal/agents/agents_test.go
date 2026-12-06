@@ -108,8 +108,8 @@ func TestSchemaValidation(t *testing.T) {
 
 func TestOpenAISchemaShape(t *testing.T) {
 	defs := OpenAI(Definitions())
-	if len(defs) != 10 {
-		t.Fatalf("expected 10 tools, got %d", len(defs))
+	if len(defs) != 14 {
+		t.Fatalf("expected 14 tools, got %d", len(defs))
 	}
 	seen := map[string]bool{}
 	for _, def := range defs {
@@ -130,6 +130,7 @@ func TestOpenAISchemaShape(t *testing.T) {
 	for _, name := range []string{
 		ToolTimelineList, ToolPostGet, ToolPostCreate, ToolCommentCreate,
 		ToolCommentsList, ToolSpacesList, ToolSpacesGet, ToolMentionsList, ToolAgentsList, ToolAgentsInvoke,
+		ToolCollectionsList, ToolCollectionsGet, ToolCollectionsAdd, ToolCollectionsQuery,
 	} {
 		if !seen[name] {
 			t.Fatalf("missing tool %s", name)
@@ -267,6 +268,24 @@ func TestAllowedToolsFiltersByScope(t *testing.T) {
 	if names[ToolPostCreate] {
 		t.Fatal("post.create appeared without posts:write")
 	}
+	if names[ToolCollectionsAdd] {
+		t.Fatal("collections.add appeared without collections:write")
+	}
+	if !names[ToolCollectionsQuery] || !names[ToolCollectionsGet] || !names[ToolCollectionsList] {
+		t.Fatalf("collection read tools missing: %v", names)
+	}
+
+	tools, err = reg.AllowedTools(ctx, CallContext{ActorID: f.admin.ID, Scopes: []string{"collections:write"}})
+	if err != nil {
+		t.Fatalf("allowed tools with collections scope: %v", err)
+	}
+	names = map[string]bool{}
+	for _, tool := range tools {
+		names[tool.Name] = true
+	}
+	if !names[ToolCollectionsAdd] {
+		t.Fatal("collections.add missing with collections:write")
+	}
 }
 
 func TestContextBuilder(t *testing.T) {
@@ -323,6 +342,96 @@ func TestContextBuilder(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(prompt.System), "vault_note") {
 		t.Fatal("vault content leaked into context")
+	}
+}
+
+func TestCollectionsTools(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	ctx := context.Background()
+	schema := json.RawMessage(`{
+	  "type":"object","additionalProperties":false,
+	  "required":["name"],
+	  "properties":{
+	    "name":{"type":"string"},
+	    "status":{"type":"string","enum":["lead","active"]},
+	    "amount":{"type":"number"}
+	  }
+	}`)
+	collection, err := st.CreateCollection(ctx, f.space.ID, f.admin.ID, "contacts", "Contacts", "", schema)
+	if err != nil {
+		t.Fatalf("create collection: %v", err)
+	}
+	reg := NewRegistry(st, nil)
+
+	res := reg.Execute(ctx, agentContext(f), ToolCollectionsList, json.RawMessage(`{}`))
+	if !res.OK {
+		t.Fatalf("list denied: %+v", res)
+	}
+	res = reg.Execute(ctx, agentContext(f), ToolCollectionsGet,
+		json.RawMessage(`{"space_slug":"general","collection":"contacts"}`))
+	if !res.OK {
+		t.Fatalf("get denied: %+v", res)
+	}
+	res = reg.Execute(ctx, agentContext(f), ToolCollectionsAdd, json.RawMessage(`{
+		"space_slug":"general","collection":"contacts",
+		"item":{"name":"Anna","status":"lead","amount":1200},
+		"post_id":"`+f.post.ID+`"
+	}`))
+	if !res.OK {
+		t.Fatalf("add denied: %+v", res)
+	}
+	res = reg.Execute(ctx, agentContext(f), ToolCollectionsAdd, json.RawMessage(`{
+		"space_slug":"general","collection":"contacts","item":{"status":"lead"}
+	}`))
+	if res.OK || res.Error == nil || res.Error.Code != "invalid_arguments" {
+		t.Fatalf("invalid item accepted: %+v", res)
+	}
+	res = reg.Execute(ctx, agentContext(f), ToolCollectionsQuery, json.RawMessage(`{
+		"space_slug":"general","collection":"contacts",
+		"filter":{"status":"lead"},
+		"aggregate":[{"op":"count"},{"op":"sum","field":"amount"}]
+	}`))
+	if !res.OK {
+		t.Fatalf("query denied: %+v", res)
+	}
+	data, _ := json.Marshal(res.Data)
+	if !strings.Contains(string(data), `"total":1`) || !strings.Contains(string(data), `"value":1200`) {
+		t.Fatalf("unexpected query result: %s", data)
+	}
+	res = reg.Execute(ctx, agentContext(f), ToolCollectionsQuery, json.RawMessage(`{
+		"space_slug":"general","collection":"contacts","filter":{"bogus":1}
+	}`))
+	if res.OK || res.Error == nil || res.Error.Code != "invalid_arguments" {
+		t.Fatalf("unknown field accepted: %+v", res)
+	}
+
+	// Explicit allowlists only grant what they name.
+	if err := st.SetSpaceAgent(ctx, f.space.ID, f.agent.ID, true,
+		`{"allow":["relay.collections.query"]}`); err != nil {
+		t.Fatalf("set perms: %v", err)
+	}
+	res = reg.Execute(ctx, agentContext(f), ToolCollectionsAdd, json.RawMessage(`{
+		"space_slug":"general","collection":"contacts","item":{"name":"Bob"}
+	}`))
+	if res.OK || res.Error == nil || res.Error.Code != "forbidden" {
+		t.Fatalf("allowlist add accepted: %+v", res)
+	}
+	res = reg.Execute(ctx, agentContext(f), ToolCollectionsQuery, json.RawMessage(`{
+		"space_slug":"general","collection":"contacts"
+	}`))
+	if !res.OK {
+		t.Fatalf("allowlisted query denied: %+v", res)
+	}
+	_ = collection
+}
+
+func TestDefaultAgentToolNamesIncludeCollections(t *testing.T) {
+	names := setOf(DefaultAgentToolNames())
+	for _, name := range []string{ToolCollectionsList, ToolCollectionsGet, ToolCollectionsAdd, ToolCollectionsQuery} {
+		if !names[name] {
+			t.Fatalf("default allowlist missing %s", name)
+		}
 	}
 }
 

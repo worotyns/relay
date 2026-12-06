@@ -3,6 +3,7 @@ import { Command } from 'cmdk'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   CornerDownLeft,
+  Database,
   Hash,
   Keyboard,
   LogOut,
@@ -112,6 +113,15 @@ export function CommandPalette({
     run(() => navigate(`/s/${space.slug}/vault`))
   }
 
+  const openCollections = () => {
+    const space = targetSpace
+    if (!space) {
+      onToast('Create or join a Space first.')
+      return
+    }
+    run(() => navigate(`/s/${space.slug}/collections`))
+  }
+
   const install = () => {
     close()
     void promptInstall().then((installed) => {
@@ -192,6 +202,11 @@ export function CommandPalette({
                   <span className="text-green">●</span>
                   <span>All Activity</span>
                   <Shortcut keys="G A" />
+                </Command.Item>
+                <Command.Item value="collections datasets schema table" onSelect={openCollections}>
+                  <Database size={13} className="text-cyan" />
+                  <span>Collections</span>
+                  <span className="text-faint text-[10px]">{targetSpace ? `#${targetSpace.slug}` : ''}</span>
                 </Command.Item>
                 <Command.Item value="vault encrypted documents" onSelect={openVault}>
                   <Shield size={13} className="text-purple" />

@@ -72,16 +72,20 @@ type Error struct {
 
 // Tool names. Keep these stable; they are part of the public tool contract.
 const (
-	ToolTimelineList  = "relay.timeline.list"
-	ToolPostGet       = "relay.post.get"
-	ToolPostCreate    = "relay.post.create"
-	ToolCommentCreate = "relay.comment.create"
-	ToolCommentsList  = "relay.comments.list"
-	ToolSpacesList    = "relay.spaces.list"
-	ToolSpacesGet     = "relay.spaces.get"
-	ToolMentionsList  = "relay.mentions.list"
-	ToolAgentsList    = "relay.agents.list"
-	ToolAgentsInvoke  = "relay.agents.invoke"
+	ToolTimelineList     = "relay.timeline.list"
+	ToolPostGet          = "relay.post.get"
+	ToolPostCreate       = "relay.post.create"
+	ToolCommentCreate    = "relay.comment.create"
+	ToolCommentsList     = "relay.comments.list"
+	ToolSpacesList       = "relay.spaces.list"
+	ToolSpacesGet        = "relay.spaces.get"
+	ToolMentionsList     = "relay.mentions.list"
+	ToolAgentsList       = "relay.agents.list"
+	ToolAgentsInvoke     = "relay.agents.invoke"
+	ToolCollectionsList  = "relay.collections.list"
+	ToolCollectionsGet   = "relay.collections.get"
+	ToolCollectionsAdd   = "relay.collections.add"
+	ToolCollectionsQuery = "relay.collections.query"
 )
 
 func okResult(data any) Result { return Result{OK: true, Data: data} }
@@ -152,7 +156,7 @@ func ReadToolNames() []string {
 // allowlist: every read tool plus relay.comment.create.
 func DefaultAgentToolNames() []string {
 	out := ReadToolNames()
-	out = append(out, ToolPostCreate, ToolCommentCreate, ToolAgentsInvoke)
+	out = append(out, ToolPostCreate, ToolCommentCreate, ToolAgentsInvoke, ToolCollectionsAdd)
 	sort.Strings(out)
 	return out
 }
@@ -553,5 +557,77 @@ var catalog = []Tool{
 			"prompt":     stringSchema("Instruction for the agent.", 1, 8000),
 			"post_id":    stringSchema("Optional post id to attach the run to.", 1, 64),
 		}, "agent", "prompt"),
+	},
+	{
+		Name: ToolCollectionsList,
+		Description: "List schema-backed collections in a Space, with item counts and schema versions. " +
+			"Agents default to their current Space.",
+		Parameters: objSchema(map[string]any{
+			"space_slug": stringSchema("Space slug. Omit to use the current Space (agents) or all Spaces (users).", 2, 40),
+		}),
+	},
+	{
+		Name:        ToolCollectionsGet,
+		Description: "Fetch one collection definition, including its JSON Schema and item count.",
+		Parameters: objSchema(map[string]any{
+			"space_slug": stringSchema("Space slug.", 2, 40),
+			"collection": stringSchema("Collection slug.", 2, 40),
+		}, "space_slug", "collection"),
+	},
+	{
+		Name: ToolCollectionsAdd,
+		Description: "Add an item to a collection. The item is validated against the collection's " +
+			"current JSON Schema; return the new item id.",
+		Write: true,
+		Scope: "collections:write",
+		Parameters: objSchema(map[string]any{
+			"space_slug": stringSchema("Space slug.", 2, 40),
+			"collection": stringSchema("Collection slug.", 2, 40),
+			"item": map[string]any{
+				"type":        "object",
+				"description": "Item object matching the collection's JSON Schema.",
+			},
+			"post_id": stringSchema("Optional source post id in the same Space.", 1, 64),
+		}, "space_slug", "collection", "item"),
+	},
+	{
+		Name: ToolCollectionsQuery,
+		Description: "Query a collection with a safe filter, sort, limit and aggregate. " +
+			"Supported operators: $eq,$ne,$gt,$gte,$lt,$lte,$in,$contains,$exists and top-level $and/$or. " +
+			"Aggregates: count,sum,avg,min,max,group_by. Returns items, aggregates and total.",
+		Parameters: objSchema(map[string]any{
+			"space_slug": stringSchema("Space slug.", 2, 40),
+			"collection": stringSchema("Collection slug.", 2, 40),
+			"filter": map[string]any{
+				"type":        "object",
+				"description": "Filter object keyed by schema field names, e.g. {\"status\":\"active\",\"amount\":{\"$gte\":100}}.",
+			},
+			"sort": map[string]any{
+				"type":        "array",
+				"description": "Order clauses, e.g. [{\"field\":\"created_at\",\"dir\":\"desc\"}].",
+				"maxItems":    4,
+				"items": objSchema(map[string]any{
+					"field": stringSchema("Schema property or created_at/updated_at.", 1, 64),
+					"dir": map[string]any{
+						"type": "string",
+						"enum": []any{"asc", "desc"},
+					},
+				}, "field"),
+			},
+			"limit":  intSchema("Maximum items to return (default 50, max 200).", 1, 200),
+			"offset": intSchema("Pagination offset.", 0, 1000000),
+			"aggregate": map[string]any{
+				"type":        "array",
+				"description": "Aggregates, e.g. [{\"op\":\"count\"},{\"op\":\"sum\",\"field\":\"amount\"}].",
+				"maxItems":    10,
+				"items": objSchema(map[string]any{
+					"op": map[string]any{
+						"type": "string",
+						"enum": []any{"count", "sum", "avg", "min", "max", "group_by"},
+					},
+					"field": stringSchema("Field for sum/avg/min/max/group_by.", 1, 64),
+				}, "op"),
+			},
+		}, "space_slug", "collection"),
 	},
 }
