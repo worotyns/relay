@@ -287,7 +287,7 @@ func (s *Service) ProcessRaw(ctx context.Context, accountID, uid string, raw []b
 		if cerr != nil {
 			return s.failProcessing(ctx, accountID, uid, p, raw, cerr)
 		}
-		if err := s.store.AddMailThread(ctx, p.MessageID, &target.PostID, &comment.ID); err != nil {
+		if err := s.store.AddMailThreadWithReferences(ctx, p.MessageID, &target.PostID, &comment.ID, threadReferences(p)); err != nil {
 			return OutcomeFailed, err
 		}
 		if _, err := s.store.CreateMailMessage(ctx, store.MailMessage{
@@ -329,7 +329,7 @@ func (s *Service) ProcessRaw(ctx context.Context, accountID, uid string, raw []b
 	if perr != nil {
 		return s.failProcessing(ctx, accountID, uid, p, raw, perr)
 	}
-	if err := s.store.AddMailThread(ctx, p.MessageID, &post.ID, nil); err != nil {
+	if err := s.store.AddMailThreadWithReferences(ctx, p.MessageID, &post.ID, nil, threadReferences(p)); err != nil {
 		return OutcomeFailed, err
 	}
 	if _, err := s.store.CreateMailMessage(ctx, store.MailMessage{
@@ -341,6 +341,12 @@ func (s *Service) ProcessRaw(ctx context.Context, accountID, uid string, raw []b
 	s.emitPost(ctx, author, post, effectiveSpace)
 	s.notifyPost(ctx, author, post, effectiveSpace)
 	return OutcomeProcessed, nil
+}
+
+func threadReferences(p *Parsed) []string {
+	refs := append([]string{}, p.References...)
+	refs = append(refs, p.InReplyTo...)
+	return refs
 }
 
 func (s *Service) resolveTarget(ctx context.Context, p *Parsed, space *store.Space) (target, string, error) {

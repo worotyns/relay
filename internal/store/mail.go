@@ -44,10 +44,11 @@ type MailMessage struct {
 
 // MailThread maps an outbound (or inbound) Message-ID to a thread target.
 type MailThread struct {
-	MessageID string  `json:"message_id"`
-	PostID    *string `json:"post_id,omitempty"`
-	CommentID *string `json:"comment_id,omitempty"`
-	CreatedAt string  `json:"created_at"`
+	MessageID  string   `json:"message_id"`
+	PostID     *string  `json:"post_id,omitempty"`
+	CommentID  *string  `json:"comment_id,omitempty"`
+	References []string `json:"references,omitempty"`
+	CreatedAt  string   `json:"created_at"`
 }
 
 // MailOutbox is a durable notification email.
@@ -228,24 +229,49 @@ func (s *Store) DeleteMailMessage(ctx context.Context, messageID string) error {
 
 // AddMailThread maps a Message-ID to a post/comment.
 func (s *Store) AddMailThread(ctx context.Context, messageID string, postID, commentID *string) error {
+	return s.AddMailThreadWithReferences(ctx, messageID, postID, commentID, nil)
+}
+
+// AddMailThreadWithReferences also stores the ancestor Message-IDs so outbound
+// replies can carry a full References chain.
+func (s *Store) AddMailThreadWithReferences(ctx context.Context, messageID string, postID, commentID *string, references []string) error {
 	messageID = normalizeStoreMessageID(messageID)
 	if messageID == "" {
 		return nil
 	}
+	refs := normalizeMessageIDs(references)
+	encoded, _ := json.Marshal(refs)
 	_, err := s.db.ExecContext(ctx, `INSERT INTO mail_threads
-		(message_id,post_id,comment_id,created_at) VALUES (?,?,?,?)
+		(message_id,post_id,comment_id,references_json,created_at) VALUES (?,?,?,?,?)
 		ON CONFLICT(message_id) DO UPDATE SET post_id = excluded.post_id,
-		comment_id = excluded.comment_id`, messageID, postID, commentID, Now())
+		comment_id = excluded.comment_id,
+		references_json = CASE WHEN excluded.references_json <> '[]'
+			THEN excluded.references_json ELSE mail_threads.references_json END`,
+		messageID, postID, commentID, string(encoded), Now())
 	return err
+}
+
+func normalizeMessageIDs(ids []string) []string {
+	out := make([]string, 0, len(ids))
+	seen := map[string]bool{}
+	for _, id := range ids {
+		id = normalizeStoreMessageID(id)
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // MailThreadByMessageID resolves a reply target.
 func (s *Store) MailThreadByMessageID(ctx context.Context, messageID string) (*MailThread, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT message_id,post_id,comment_id,created_at
+	row := s.db.QueryRowContext(ctx, `SELECT message_id,post_id,comment_id,references_json,created_at
 		FROM mail_threads WHERE message_id = ?`, normalizeStoreMessageID(messageID))
 	var t MailThread
 	var post, comment sql.NullString
-	if err := row.Scan(&t.MessageID, &post, &comment, &t.CreatedAt); err != nil {
+	var refs string
+	if err := row.Scan(&t.MessageID, &post, &comment, &refs, &t.CreatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -257,6 +283,7 @@ func (s *Store) MailThreadByMessageID(ctx context.Context, messageID string) (*M
 	if comment.Valid {
 		t.CommentID = &comment.String
 	}
+	_ = json.Unmarshal([]byte(refs), &t.References)
 	return &t, nil
 }
 
@@ -299,11 +326,12 @@ func (s *Store) MailOutboxSubjectForMessageID(ctx context.Context, messageID str
 
 // MailThreadForComment returns the newest Message-ID mapped to a comment.
 func (s *Store) MailThreadForComment(ctx context.Context, commentID string) (*MailThread, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT message_id,post_id,comment_id,created_at
+	row := s.db.QueryRowContext(ctx, `SELECT message_id,post_id,comment_id,references_json,created_at
 		FROM mail_threads WHERE comment_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, commentID)
 	var t MailThread
 	var post, comment sql.NullString
-	if err := row.Scan(&t.MessageID, &post, &comment, &t.CreatedAt); err != nil {
+	var refs string
+	if err := row.Scan(&t.MessageID, &post, &comment, &refs, &t.CreatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -315,16 +343,18 @@ func (s *Store) MailThreadForComment(ctx context.Context, commentID string) (*Ma
 	if comment.Valid {
 		t.CommentID = &comment.String
 	}
+	_ = json.Unmarshal([]byte(refs), &t.References)
 	return &t, nil
 }
 
 // LatestMailThreadForPost returns the newest Message-ID mapped to a post.
 func (s *Store) LatestMailThreadForPost(ctx context.Context, postID string) (*MailThread, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT message_id,post_id,comment_id,created_at
+	row := s.db.QueryRowContext(ctx, `SELECT message_id,post_id,comment_id,references_json,created_at
 		FROM mail_threads WHERE post_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, postID)
 	var t MailThread
 	var post, comment sql.NullString
-	if err := row.Scan(&t.MessageID, &post, &comment, &t.CreatedAt); err != nil {
+	var refs string
+	if err := row.Scan(&t.MessageID, &post, &comment, &refs, &t.CreatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -336,6 +366,7 @@ func (s *Store) LatestMailThreadForPost(ctx context.Context, postID string) (*Ma
 	if comment.Valid {
 		t.CommentID = &comment.String
 	}
+	_ = json.Unmarshal([]byte(refs), &t.References)
 	return &t, nil
 }
 

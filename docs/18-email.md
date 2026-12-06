@@ -71,7 +71,8 @@ The plus suffix is validated against `spaces.slug` and the sender's write access
 - On mention/reply/watch (per user preferences), enqueue `mail_outbox`:
   - `To` the user, `Reply-To: inbox+<space>@domain`,
     `Message-ID: <relay.<post-id>.<comment-id>@domain>`,
-    `In-Reply-To`/`References` pointing at the guest message being answered,
+    `In-Reply-To`/`References` pointing at the guest message being answered, with the
+    full ancestor chain stored in `mail_threads.references_json`,
     `Auto-Submitted: auto-generated`.
   - Subject is just `Re: <post title>`; Relay IDs live in `X-Relay-Post-Id` /
     `X-Relay-Comment-Id` headers, never in the subject.

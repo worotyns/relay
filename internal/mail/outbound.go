@@ -353,10 +353,47 @@ func (s *Service) threadHeaders(ctx context.Context, postID string, comment *sto
 	if prev == nil || prev.MessageID == "" {
 		return nil
 	}
-	return map[string]string{
-		"In-Reply-To": "<" + prev.MessageID + ">",
-		"References":  "<" + prev.MessageID + ">",
+	refs := append([]string{}, prev.References...)
+	refs = append(refs, prev.MessageID)
+	refs = uniqueMessageIDs(refs)
+	parts := make([]string, 0, len(refs))
+	for _, id := range refs {
+		if id = strings.TrimSpace(id); id != "" {
+			parts = append(parts, "<"+id+">")
+		}
 	}
+	headers := map[string]string{"In-Reply-To": "<" + prev.MessageID + ">"}
+	if len(parts) > 0 {
+		headers["References"] = strings.Join(parts, " ")
+	}
+	return headers
+}
+
+func uniqueMessageIDs(ids []string) []string {
+	out := make([]string, 0, len(ids))
+	seen := map[string]bool{}
+	for _, id := range ids {
+		id = strings.TrimSpace(strings.Trim(id, "<>"))
+		if id == "" || seen[strings.ToLower(id)] {
+			continue
+		}
+		seen[strings.ToLower(id)] = true
+		out = append(out, id)
+	}
+	return out
+}
+
+var messageIDHeaderRe = regexp.MustCompile(`<([^>]+)>`)
+
+func headerMessageIDs(value string) []string {
+	matches := messageIDHeaderRe.FindAllStringSubmatch(value, -1)
+	out := make([]string, 0, len(matches))
+	for _, match := range matches {
+		if len(match) == 2 {
+			out = append(out, match[1])
+		}
+	}
+	return out
 }
 
 // buildRawMessage renders a multipart/alternative RFC 5322 message.
@@ -481,7 +518,8 @@ func (s *Service) SendOnce(ctx context.Context) (int, error) {
 		raw := buildRawMessage(from, row.ToEmail, row.Subject, replyTo, headers, row.BodyText, row.BodyHTML)
 		if messageID := headers["Message-ID"]; messageID != "" {
 			postID, commentID := mailThreadTarget(headers)
-			_ = s.store.AddMailThread(ctx, strings.Trim(messageID, "<>"), postID, commentID)
+			_ = s.store.AddMailThreadWithReferences(ctx, strings.Trim(messageID, "<>"),
+				postID, commentID, headerMessageIDs(headers["References"]))
 		}
 		if err := s.sender.Send(ctx, from, row.ToEmail, raw); err != nil {
 			if _, ferr := s.store.FailMailOutbox(ctx, row.ID, err); ferr != nil && s.log != nil {

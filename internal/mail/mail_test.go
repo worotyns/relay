@@ -648,7 +648,8 @@ func TestNotificationThreadsHeadersAndHidesGuestHandles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.store.AddMailThread(ctx, "inbound-guest@example.com", &post.ID, &original.ID); err != nil {
+	if err := h.store.AddMailThreadWithReferences(ctx, "inbound-guest@example.com", &post.ID, &original.ID,
+		[]string{"root-mail@example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.store.CreateMailMessage(ctx, store.MailMessage{
@@ -672,7 +673,7 @@ func TestNotificationThreadsHeadersAndHidesGuestHandles(t *testing.T) {
 	for _, want := range []string{
 		"Subject: Re: Inny temat",
 		"In-Reply-To: <inbound-guest@example.com>",
-		"References: <inbound-guest@example.com>",
+		"References: <root-mail@example.com> <inbound-guest@example.com>",
 		"X-Relay-Post-Id: " + post.ID,
 	} {
 		if !strings.Contains(raw, want) {
