@@ -235,6 +235,7 @@ export function Stream({ space }: StreamProps) {
 
   const canPost = Boolean(space && !space.archived_at && (user?.is_instance_admin || space.role === 'admin' || space.role === 'member'))
   const canArchiveFor = (post: Post) => Boolean(user?.is_instance_admin || post.author.id === user?.id || spaces.find((s) => s.slug === post.space.slug)?.role === 'admin')
+  const canMoveFor = (post: Post) => Boolean(user?.is_instance_admin || post.author.id === user?.id || spaces.find((s) => s.slug === post.space.slug)?.role === 'admin')
   const loadOlder = async () => {
     if (query.hasNextPage && !query.isFetchingNextPage) await query.fetchNextPage()
   }
@@ -460,6 +461,7 @@ export function Stream({ space }: StreamProps) {
                 canPin={canPinFor(post)}
                 canArchive={canArchiveFor(post)}
                 canAddSecret={canWriteFor(post)}
+                canMove={canMoveFor(post)}
                 onOpenThread={() => navigate(`/s/${post.space.slug}/p/${post.id}`)}
                 onReply={() =>
                   navigate(`/s/${post.space.slug}/p/${post.id}`, { state: { focusReply: true } })

@@ -176,6 +176,13 @@ function applyEvent(queryClient: QueryClient, envelope: SseEnvelope) {
       if (postId) markPostDeleted(queryClient, postId)
       break
     }
+    case 'post.moved': {
+      const postId = String(payload.post_id ?? '')
+      queryClient.invalidateQueries({ queryKey: ['posts'] })
+      queryClient.invalidateQueries({ queryKey: ['pinned'] })
+      if (postId) queryClient.invalidateQueries({ queryKey: ['thread', postId] })
+      break
+    }
     case 'comment.created': {
       const postId = String(payload.post_id ?? '')
       if (postId) {

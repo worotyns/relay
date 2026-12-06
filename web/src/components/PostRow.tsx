@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Archive, ArchiveRestore, Copy, LockKeyhole, MessageSquare, MoreHorizontal, Paperclip, Pencil, Pin, PinOff, Reply, Trash2, Activity } from 'lucide-react'
+import { Archive, ArchiveRestore, Copy, FolderInput, LockKeyhole, MessageSquare, MoreHorizontal, Paperclip, Pencil, Pin, PinOff, Reply, Trash2, Activity } from 'lucide-react'
 import { useAuth } from '../app/AuthContext'
 import { useUI } from '../app/UIContext'
 import { api, errorMessage } from '../lib/api'
@@ -11,6 +11,7 @@ import { Attachments } from './Attachments'
 import { Avatar } from './Avatar'
 import { ConfirmDialog } from './Dialog'
 import { Markdown } from './Markdown'
+import { MovePostDialog } from './MovePostDialog'
 import { Popover } from './Popover'
 import { PostSecrets } from './PostSecrets'
 import { Reactions } from './Reactions'
@@ -30,6 +31,7 @@ interface PostRowProps {
   canPin?: boolean
   canArchive?: boolean
   canAddSecret?: boolean
+  canMove?: boolean
 }
 
 export function PostRow({
@@ -45,6 +47,7 @@ export function PostRow({
   canPin,
   canArchive,
   canAddSecret,
+  canMove,
 }: PostRowProps) {
   const { user } = useAuth()
   const { toast, openRun } = useUI()
@@ -56,6 +59,7 @@ export function PostRow({
   const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [secretOpen, setSecretOpen] = useState(false)
+  const [moveOpen, setMoveOpen] = useState(false)
   const [attachBusy, setAttachBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [removeAttachment, setRemoveAttachment] = useState<Attachment | null>(null)
@@ -336,6 +340,12 @@ export function PostRow({
                     {post.archived_at ? 'Restore from archive' : 'Archive post'}
                   </button>
                 )}
+                {canMove && (
+                  <button type="button" role="menuitem" className="menu-item" onClick={() => setMoveOpen(true)}>
+                    <FolderInput size={13} />
+                    Move to Space…
+                  </button>
+                )}
                 {canManageMedia && (
                   <button
                     type="button"
@@ -508,6 +518,15 @@ export function PostRow({
         onCreated={() => {
           void queryClient.invalidateQueries({ queryKey: ['posts'] })
           void queryClient.invalidateQueries({ queryKey: ['thread', post.id] })
+        }}
+      />
+
+      <MovePostDialog
+        open={moveOpen}
+        post={post}
+        onClose={() => setMoveOpen(false)}
+        onMoved={(moved, targetSlug) => {
+          if (variant === 'thread') navigate(`/s/${targetSlug}/p/${moved.id}`)
         }}
       />
 
