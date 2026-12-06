@@ -1,6 +1,7 @@
 {
   "name": "relay-web",
   "private": true,
+  "license": "MIT",
   "version": "0.3.0",
   "type": "module",
   "scripts": {

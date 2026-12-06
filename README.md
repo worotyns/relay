@@ -9,8 +9,12 @@ shared OpenPGP Vault that the server can never read.
 - **No sidebar.** The stream is the application; navigation is a command palette.
 - **Keyboard-first.** `Cmd/Ctrl+K`, `J/K`, `R`, `N`, `/`, `?`.
 - **One instance, many Spaces.** One SQLite database, shared visibility, role overrides.
-- **Agents are participants.** Mention an agent; a durable SQLite job runs it.
-- **Client-side Vault.** OpenPGP.js encrypts before anything leaves the browser.
+- **Agents are participants.** Mention an agent; a durable SQLite job runs it. Agents can
+  create posts/comments, use outbound MCP tools, and invoke subagents within depth limits.
+- **Client-side Vault.** OpenPGP.js encrypts notes and post secrets before anything leaves
+  the browser. Attachments are encrypted separately; the server stores ciphertext only.
+- **Stream controls.** Pins, archive, thread watches, interactive todos, Markdown,
+  Mermaid diagrams, encrypted post secrets and per-Space reaction palettes.
 - **Tiny deployment.** One Go process, one Fly volume, two private Tigris buckets.
 
 Read the full product and technical documentation in [`docs/`](docs/00-overview.md).
@@ -19,12 +23,20 @@ Read the full product and technical documentation in [`docs/`](docs/00-overview.
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Foundation: Go, SQLite, migrations, auth, config, health, Fly/Litestream | in progress |
-| 2 | Stream & Spaces: posts, comments, mentions, reactions, SSE, palette | in progress |
-| 3 | PWA: offline shell, drafts, outbox, push | planned |
-| 4 | Agents: OpenRouter, jobs, tools, limits, MCP | planned |
-| 5 | Vault: OpenPGP keys, encrypted notes/attachments | planned |
-| 6 | Hardening, diagnostics, CLI, release | planned |
+| 1 | Foundation: Go, SQLite, migrations, auth, config, health, Fly/Litestream | implemented |
+| 2 | Stream & Spaces: posts, comments, mentions, reactions, SSE, palette | implemented |
+| 3 | PWA: offline shell, drafts, outbox, push | implemented |
+| 4 | Agents: OpenRouter, jobs, tools, limits, MCP in/out | implemented |
+| 5 | Vault: OpenPGP keys, encrypted notes/attachments/secrets | implemented |
+| 6 | Hardening, diagnostics, CLI, release | in progress |
+
+“Implemented” means code and automated tests exist. The following still need operator
+verification before calling a release production-ready:
+
+- Fly deploy + Litestream restore drill (the user will run this);
+- real OpenRouter key/model run (the local fake-provider flow is covered);
+- real-device PWA install and Web Push delivery;
+- multi-device Vault/secret decryption and re-encryption after a member joins.
 
 Status is updated only when a feature has a working implementation and a test or a
 recorded manual verification. See [`docs/14-roadmap.md`](docs/14-roadmap.md).
@@ -135,4 +147,4 @@ auditing, signed releases and reproducible client builds.
 
 ## License
 
-TBD by the operator. No license file is committed yet.
+MIT — see [`LICENSE`](LICENSE).
