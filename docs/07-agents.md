@@ -41,8 +41,10 @@ recovered because the job is durable.
 - `max_input_tokens` / `max_output_tokens` per run (default 24k / 4k).
 - `max_cost_usd` per run (default 0.25) and `max_cost_usd_per_day` per agent
   (default 10.00).
-- `max_agent_depth` (default 2) — agent mention → agent mention chains. A run inherits
-  `depth = parent.depth + 1`; at the limit, agent mentions are not enqueued.
+- `max_agent_depth` (default 2) — explicit `relay.agents.invoke` chains. A run inherits
+  `depth = parent.depth + 1`; at the limit, further invokes are rejected. Mentions inside
+  agent-authored posts/comments are informational only and never enqueue runs, so one
+  human mention cannot fan out to every agent in the Space.
 - Per-agent concurrency 1 by default (no self-overlap in the same Space).
 
 ## Context builder
@@ -93,6 +95,15 @@ relay.spaces.list      {}
 relay.spaces.get       { slug }
 relay.mentions.list    { limit?, unread_only? }
 relay.agents.list      {}
+relay.agents.invoke    { space_slug, agent, prompt, post_id? }
+relay.artifacts.list   { space_slug? }
+relay.artifacts.get    { id? | space_slug+slug }
+relay.collections.list   { space_slug? }
+relay.collections.get    { space_slug, collection }
+relay.collections.create { space_slug, slug, name, description?, schema }
+relay.collections.update { space_slug, collection, name?, description?, schema? }
+relay.collections.add    { space_slug, collection, item, post_id? }
+relay.collections.query  { space_slug, collection, filter?, sort?, limit?, aggregate? }
 ```
 
 Rules for every tool:

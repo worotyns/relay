@@ -1,8 +1,12 @@
 # Collections
 
-Collections are small, schema-backed datasets owned by a Space. A human defines a JSON
-Schema once; people and agents add items that validate against it; agents query/count/sum
+Collections are small, schema-backed datasets owned by a Space. A JSON Schema defines the
+item contract; people and agents add items that validate against it; agents query/count/sum
 them through tools instead of scraping prose.
+
+The schema can be created or evolved by a Space admin in the UI, by an API client with
+`collections:write`, or by an assigned agent through `relay.collections.create` /
+`relay.collections.update` (when those tools are in its allowlist).
 
 This is deliberately a **small structured store**, not a database builder: no relations,
 no formulas, no dashboards. SQLite + JSON1 + JSON Schema.
@@ -126,14 +130,16 @@ filters instead).
 | Action | Who |
 |---|---|
 | read collections/items | any authenticated user (Space read) |
-| create/update schema | Space admin, Instance Admin |
+| create/update schema | Space admin, Instance Admin, assigned agent with tool permission |
 | add item | Space admin/member, assigned agent |
 | edit/delete item | item creator, Space admin, Instance Admin |
 | query | Space reader, assigned agent |
 | MCP/agent access | scoped token + Space assignment |
 
-Agents cannot create or alter schemas; a human defines the contract. Agents add and query
-items. Vault content is never a collection source.
+Agents with `relay.collections.create` / `relay.collections.update` may create or evolve a
+schema; the server still validates it as JSON Schema 2020-12 and requires `type: object`.
+Schema changes create a new version, so existing items stay valid and readable. Vault
+content is never a collection source.
 
 ## Agent / MCP tools
 
@@ -142,10 +148,14 @@ Native tools (and therefore MCP tools with the same permission checks):
 ```
 relay.collections.list   { space_slug? }
 relay.collections.get    { space_slug, collection }        → schema + count
+relay.collections.create { space_slug, slug, name, description?, schema }
+relay.collections.update { space_slug, collection, name?, description?, schema? }
 relay.collections.add    { space_slug, collection, item, post_id? }
 relay.collections.query  { space_slug, collection, filter?, sort?, limit?, aggregate? }
 ```
 
+- `create`/`update` validate the JSON Schema and return the collection; a changed schema
+  becomes a new version.
 - `add` validates against the current schema and returns the new item id.
 - `query` returns rows + aggregates; the model does the final sentence, not arithmetic
   over raw text.
@@ -153,7 +163,9 @@ relay.collections.query  { space_slug, collection, filter?, sort?, limit?, aggre
   include the collection tools. Reads require Space read access.
 - New token scopes: `collections:read`, `collections:write`; `agents:invoke` remains for
   human MCP clients.
-- Add collection tools to the default agent allowlist (they are bounded and useful).
+- `create`, `update`, `add` and `query` are in the default agent allowlist; a Space-level
+  allowlist can still remove them. Schema creation is bounded by JSON Schema validation
+  and `type: object`.
 
 ## UI
 
@@ -171,7 +183,7 @@ relay.collections.query  { space_slug, collection, filter?, sort?, limit?, aggre
 
 - JSON Schema validation (required, types, enum, format, additionalProperties).
 - Add/query with filters, ranges, `$in`, `$or`, sort, count/sum/avg/group_by.
-- Scope: Space read/write; agent tool permissions; schema admin-only.
+- Scope: Space read/write; agent tool permissions; schema validated (object-only).
 - Schema versioning: old items remain readable after a schema update.
 - Source links and item deletion.
 - Query field whitelist prevents injection/unknown fields.

@@ -108,8 +108,8 @@ func TestSchemaValidation(t *testing.T) {
 
 func TestOpenAISchemaShape(t *testing.T) {
 	defs := OpenAI(Definitions())
-	if len(defs) != 16 {
-		t.Fatalf("expected 16 tools, got %d", len(defs))
+	if len(defs) != 18 {
+		t.Fatalf("expected 18 tools, got %d", len(defs))
 	}
 	seen := map[string]bool{}
 	for _, def := range defs {
@@ -132,6 +132,7 @@ func TestOpenAISchemaShape(t *testing.T) {
 		ToolCommentsList, ToolSpacesList, ToolSpacesGet, ToolMentionsList, ToolAgentsList, ToolAgentsInvoke,
 		ToolArtifactsList, ToolArtifactsGet,
 		ToolCollectionsList, ToolCollectionsGet, ToolCollectionsAdd, ToolCollectionsQuery,
+		ToolCollectionsCreate, ToolCollectionsUpdate,
 	} {
 		if !seen[name] {
 			t.Fatalf("missing tool %s", name)
@@ -429,7 +430,10 @@ func TestCollectionsTools(t *testing.T) {
 
 func TestDefaultAgentToolNamesIncludeCollections(t *testing.T) {
 	names := setOf(DefaultAgentToolNames())
-	for _, name := range []string{ToolCollectionsList, ToolCollectionsGet, ToolCollectionsAdd, ToolCollectionsQuery} {
+	for _, name := range []string{
+		ToolCollectionsList, ToolCollectionsGet, ToolCollectionsCreate,
+		ToolCollectionsUpdate, ToolCollectionsAdd, ToolCollectionsQuery,
+	} {
 		if !names[name] {
 			t.Fatalf("default allowlist missing %s", name)
 		}
@@ -599,5 +603,93 @@ func TestAgentLevelPermissionsFallback(t *testing.T) {
 	}
 	if !names[ToolTimelineList] || names[ToolCommentCreate] || names[ToolPostCreate] {
 		t.Fatalf("agent-level allowlist not applied: %v", names)
+	}
+}
+
+func TestAgentCreatesAndEvolvesCollectionSchema(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, `{"allow":["relay.collections.create","relay.collections.update","relay.collections.get"]}`)
+	reg := NewRegistry(st, nil)
+	cc := agentContext(f)
+	ctx := context.Background()
+
+	res := reg.Execute(ctx, cc, ToolCollectionsCreate, json.RawMessage(`{
+		"space_slug":"general","slug":"contacts","name":"Contacts","description":"CRM",
+		"schema":{
+			"$schema":"https://json-schema.org/draft/2020-12/schema",
+			"type":"object","additionalProperties":false,
+			"required":["name","email"],
+			"properties":{"name":{"type":"string"},"email":{"type":"string"},"amount":{"type":"number"}}
+		}
+	}`))
+	if !res.OK {
+		t.Fatalf("create failed: %+v", res.Error)
+	}
+	collection, err := st.CollectionBySlug(ctx, f.space.ID, "contacts")
+	if err != nil {
+		t.Fatalf("collection not stored: %v", err)
+	}
+	if collection.CurrentSchemaVersion != 1 {
+		t.Fatalf("schema version = %d", collection.CurrentSchemaVersion)
+	}
+
+	res = reg.Execute(ctx, cc, ToolCollectionsUpdate, json.RawMessage(`{
+		"space_slug":"general","collection":"contacts",
+		"schema":{
+			"$schema":"https://json-schema.org/draft/2020-12/schema",
+			"type":"object","additionalProperties":false,
+			"required":["name"],
+			"properties":{"name":{"type":"string"},"status":{"type":"string"}}
+		}
+	}`))
+	if !res.OK {
+		t.Fatalf("update failed: %+v", res.Error)
+	}
+	collection, _ = st.CollectionBySlug(ctx, f.space.ID, "contacts")
+	if collection.CurrentSchemaVersion != 2 {
+		t.Fatalf("schema version after update = %d", collection.CurrentSchemaVersion)
+	}
+
+	// Invalid schema is rejected, not stored as a new version.
+	res = reg.Execute(ctx, cc, ToolCollectionsUpdate, json.RawMessage(`{
+		"space_slug":"general","collection":"contacts","schema":{"type":"array"}
+	}`))
+	if res.OK || res.Error == nil || res.Error.Code != "invalid_arguments" {
+		t.Fatalf("invalid schema was accepted: %+v", res)
+	}
+}
+
+func TestAgentMentionChainDoesNotFanOut(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	ctx := context.Background()
+	other, err := st.CreateAgent(ctx, "other", "Other", "openrouter", "test/model", "x", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSpaceAgent(ctx, f.space.ID, other.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := st.ListRuns(ctx, f.agent.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentRuns := len(runs)
+	// An agent reply that mentions another agent must not enqueue a run.
+	if _, err := st.CreateComment(ctx, store.CreateCommentInput{
+		PostID: f.post.ID, AuthorID: f.agent.UserID,
+		Content: "cc @other please look", AgentDepth: 1, MaxAgentDepth: 2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	otherRuns, err := st.ListRuns(ctx, other.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(otherRuns) != 0 {
+		t.Fatalf("agent reply fanned out to %d runs", len(otherRuns))
+	}
+	if again, _ := st.ListRuns(ctx, f.agent.ID, 10); len(again) != agentRuns {
+		t.Fatalf("trigger agent gained runs: %d -> %d", agentRuns, len(again))
 	}
 }

@@ -72,22 +72,24 @@ type Error struct {
 
 // Tool names. Keep these stable; they are part of the public tool contract.
 const (
-	ToolTimelineList     = "relay.timeline.list"
-	ToolPostGet          = "relay.post.get"
-	ToolPostCreate       = "relay.post.create"
-	ToolCommentCreate    = "relay.comment.create"
-	ToolCommentsList     = "relay.comments.list"
-	ToolSpacesList       = "relay.spaces.list"
-	ToolSpacesGet        = "relay.spaces.get"
-	ToolMentionsList     = "relay.mentions.list"
-	ToolAgentsList       = "relay.agents.list"
-	ToolAgentsInvoke     = "relay.agents.invoke"
-	ToolArtifactsList    = "relay.artifacts.list"
-	ToolArtifactsGet     = "relay.artifacts.get"
-	ToolCollectionsList  = "relay.collections.list"
-	ToolCollectionsGet   = "relay.collections.get"
-	ToolCollectionsAdd   = "relay.collections.add"
-	ToolCollectionsQuery = "relay.collections.query"
+	ToolTimelineList      = "relay.timeline.list"
+	ToolPostGet           = "relay.post.get"
+	ToolPostCreate        = "relay.post.create"
+	ToolCommentCreate     = "relay.comment.create"
+	ToolCommentsList      = "relay.comments.list"
+	ToolSpacesList        = "relay.spaces.list"
+	ToolSpacesGet         = "relay.spaces.get"
+	ToolMentionsList      = "relay.mentions.list"
+	ToolAgentsList        = "relay.agents.list"
+	ToolAgentsInvoke      = "relay.agents.invoke"
+	ToolArtifactsList     = "relay.artifacts.list"
+	ToolArtifactsGet      = "relay.artifacts.get"
+	ToolCollectionsList   = "relay.collections.list"
+	ToolCollectionsGet    = "relay.collections.get"
+	ToolCollectionsCreate = "relay.collections.create"
+	ToolCollectionsUpdate = "relay.collections.update"
+	ToolCollectionsAdd    = "relay.collections.add"
+	ToolCollectionsQuery  = "relay.collections.query"
 )
 
 func okResult(data any) Result { return Result{OK: true, Data: data} }
@@ -158,7 +160,8 @@ func ReadToolNames() []string {
 // allowlist: every read tool plus relay.comment.create.
 func DefaultAgentToolNames() []string {
 	out := ReadToolNames()
-	out = append(out, ToolPostCreate, ToolCommentCreate, ToolAgentsInvoke, ToolCollectionsAdd)
+	out = append(out, ToolPostCreate, ToolCommentCreate, ToolAgentsInvoke, ToolCollectionsAdd,
+		ToolCollectionsCreate, ToolCollectionsUpdate)
 	sort.Strings(out)
 	return out
 }
@@ -592,6 +595,41 @@ var catalog = []Tool{
 		Parameters: objSchema(map[string]any{
 			"space_slug": stringSchema("Space slug.", 2, 40),
 			"collection": stringSchema("Collection slug.", 2, 40),
+		}, "space_slug", "collection"),
+	},
+	{
+		Name: ToolCollectionsCreate,
+		Description: "Create a schema-backed collection in a Space. The JSON Schema defines " +
+			"the item contract that later adds and queries use. Only create one when explicitly " +
+			"asked or when no existing schema fits.",
+		Write: true,
+		Scope: "collections:write",
+		Parameters: objSchema(map[string]any{
+			"space_slug":  stringSchema("Space slug.", 2, 40),
+			"slug":        stringSchema("Collection slug: a-z, 0-9 or -.", 2, 40),
+			"name":        stringSchema("Human-readable name.", 1, 80),
+			"description": stringSchema("Purpose of the collection.", 0, 500),
+			"schema": map[string]any{
+				"type":        "object",
+				"description": "JSON Schema (2020-12) for items: type=object plus properties.",
+			},
+		}, "space_slug", "slug", "name", "schema"),
+	},
+	{
+		Name: ToolCollectionsUpdate,
+		Description: "Update a collection's name, description or JSON Schema. A changed schema " +
+			"becomes a new version; existing items keep their original version.",
+		Write: true,
+		Scope: "collections:write",
+		Parameters: objSchema(map[string]any{
+			"space_slug":  stringSchema("Space slug.", 2, 40),
+			"collection":  stringSchema("Collection slug.", 2, 40),
+			"name":        stringSchema("New human-readable name.", 1, 80),
+			"description": stringSchema("New description.", 0, 500),
+			"schema": map[string]any{
+				"type":        "object",
+				"description": "Full replacement JSON Schema; omit to keep the current one.",
+			},
 		}, "space_slug", "collection"),
 	},
 	{

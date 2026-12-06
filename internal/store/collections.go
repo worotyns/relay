@@ -782,8 +782,16 @@ func validateCollectionSchema(raw json.RawMessage) (json.RawMessage, error) {
 	if err != nil {
 		return nil, invalid("schema must be valid JSON: %v", err)
 	}
-	if _, ok := doc.(map[string]any); !ok {
+	object, ok := doc.(map[string]any)
+	if !ok {
 		return nil, invalid("schema must be a JSON object")
+	}
+	// Collection items are always JSON objects; a schema for arrays or scalars
+	// can never validate an item, so reject it up front.
+	if rawType, present := object["type"]; present {
+		if typeName, ok := rawType.(string); !ok || typeName != "object" {
+			return nil, invalid("collection schema must have type: object")
+		}
 	}
 	compiler := jsonschema.NewCompiler()
 	compiler.DefaultDraft(jsonschema.Draft2020)

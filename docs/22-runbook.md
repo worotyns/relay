@@ -127,8 +127,11 @@ The command prints a one-time login link; it also promotes the user to Instance 
    - an agent run appears on the post (`view run`),
    - Settings → Agents → **runs** shows status/tokens/cost/error,
    - failed runs have **retry**.
-6. Default tools include read, `post.create`, `comment.create`, `agents.invoke`.
-   Restrict them per Space with `tool_permissions` if needed.
+6. Default tools include read, `post.create`, `comment.create`, `agents.invoke`, and the
+   bounded collection tools (`create`, `update`, `add`, `query`). Per-agent defaults live in
+   Settings → Agents → edit → **Relay permissions**; a Space-level allowlist can narrow
+   them further. Mentions inside agent replies never trigger more agents — delegation is
+   explicit via `relay.agents.invoke`.
 
 ### Outbound MCP tools
 
@@ -153,7 +156,8 @@ The server is streamable HTTP JSON-RPC (`initialize`, `tools/list`, `tools/call`
 ## 7. Collections
 
 1. Open command palette → **Collections** in a Space.
-2. Create a collection with a JSON Schema, e.g. `contacts`:
+2. Create a collection with a JSON Schema in the UI, or ask an agent that has
+   `relay.collections.create`. Example schema `contacts`:
 
 ```json
 {
@@ -186,6 +190,18 @@ The server is streamable HTTP JSON-RPC (`initialize`, `tools/list`, `tools/call`
 
 The agent calls `relay.collections.query` with `count`/`sum` and filter. Inspect the
 collection table in UI for the same data.
+
+An agent can also create or evolve the schema itself:
+
+```text
+@research-agent utwórz kolekcję contacts ze schematem: name, email, company, status, amount
+@research-agent dodaj pole source_url do schematu contacts
+```
+
+`schema` is validated server-side (JSON Schema 2020-12, `type: object`); a change creates a
+new schema version and does not rewrite existing items. If an agent has an explicit
+allowlist that predates these tools, tick `relay.collections.create` /
+`relay.collections.update` in Settings → Agents → edit → **Relay permissions**.
 
 ## 8. Artifacts
 
@@ -349,7 +365,7 @@ an IMAP poll. Litestream restore must be verified independently before trusting 
 | Agents fail immediately | `task doctor` → OpenRouter; `.env` loaded? agent model valid? run details |
 | Agent refuses to post | tool allowlist / Space assignment; Settings → Agents → runs |
 | MCP tools missing | `mcp_servers` config, agent selection, server URL/headers, run events |
-| Collections 403 | Space membership/role; schema edits are admin-only |
+| Collections 403 | Space membership/role; agent tool allowlist (`collections.create/update`); schema must be `type: object` |
 | Email not polling | `mail.enabled`, IMAP creds, `mail test`; quarantine has reason |
 | Magic link missing | SMTP secrets, `task doctor`, spam, allowlist |
 | Uploads fail | MIME/size allowlist, local storage permissions, Tigris credentials |

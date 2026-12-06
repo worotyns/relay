@@ -95,6 +95,10 @@ func (r *Registry) Execute(ctx context.Context, cc CallContext, name string, raw
 		return r.collectionsList(ctx, cc, args)
 	case ToolCollectionsGet:
 		return r.collectionsGet(ctx, cc, args)
+	case ToolCollectionsCreate:
+		return r.collectionsCreate(ctx, cc, args)
+	case ToolCollectionsUpdate:
+		return r.collectionsUpdate(ctx, cc, args)
 	case ToolCollectionsAdd:
 		return r.collectionsAdd(ctx, cc, args)
 	case ToolCollectionsQuery:
@@ -719,6 +723,69 @@ func (r *Registry) collectionsGet(ctx context.Context, cc CallContext, args map[
 		return failResultFrom(err)
 	}
 	return okResult(collection)
+}
+
+func (r *Registry) collectionsCreate(ctx context.Context, cc CallContext, args map[string]any) Result {
+	sp, e := r.spaceBySlug(ctx, strArg(args, "space_slug"), cc.ActorID)
+	if e != nil {
+		return failResult(e.Code, e.Message)
+	}
+	if e := r.authorize(ctx, cc, ToolCollectionsCreate, sp.ID, true); e != nil {
+		return failResult(e.Code, e.Message)
+	}
+	schemaObj, ok := args["schema"].(map[string]any)
+	if !ok {
+		return failResult("invalid_arguments", "schema must be an object.")
+	}
+	encoded, err := json.Marshal(schemaObj)
+	if err != nil {
+		return failResult("invalid_arguments", "schema must be valid JSON.")
+	}
+	collection, err := r.store.CreateCollection(ctx, sp.ID, cc.ActorID,
+		strArg(args, "slug"), strArg(args, "name"), strArg(args, "description"), encoded)
+	if err != nil {
+		return failResultFrom(err)
+	}
+	r.emit(ctx, "collection.created", sp.ID, cc.ActorID, collection)
+	return okResult(collection)
+}
+
+func (r *Registry) collectionsUpdate(ctx context.Context, cc CallContext, args map[string]any) Result {
+	sp, e := r.spaceBySlug(ctx, strArg(args, "space_slug"), cc.ActorID)
+	if e != nil {
+		return failResult(e.Code, e.Message)
+	}
+	if e := r.authorize(ctx, cc, ToolCollectionsUpdate, sp.ID, true); e != nil {
+		return failResult(e.Code, e.Message)
+	}
+	collection, err := r.store.CollectionBySlug(ctx, sp.ID, strArg(args, "collection"))
+	if err != nil {
+		return failResultFrom(err)
+	}
+	var name, description *string
+	if v, ok := args["name"].(string); ok {
+		name = &v
+	}
+	if v, ok := args["description"].(string); ok {
+		description = &v
+	}
+	var schema json.RawMessage
+	if schemaObj, ok := args["schema"].(map[string]any); ok {
+		encoded, err := json.Marshal(schemaObj)
+		if err != nil {
+			return failResult("invalid_arguments", "schema must be valid JSON.")
+		}
+		schema = encoded
+	}
+	if name == nil && description == nil && len(schema) == 0 {
+		return failResult("invalid_arguments", "name, description or schema is required.")
+	}
+	updated, err := r.store.UpdateCollection(ctx, collection.ID, cc.ActorID, name, description, schema)
+	if err != nil {
+		return failResultFrom(err)
+	}
+	r.emit(ctx, "collection.updated", sp.ID, cc.ActorID, updated)
+	return okResult(updated)
 }
 
 func (r *Registry) collectionsAdd(ctx context.Context, cc CallContext, args map[string]any) Result {

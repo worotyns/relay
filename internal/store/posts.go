@@ -590,7 +590,10 @@ func resolveMentionsTx(ctx context.Context, tx *sql.Tx, content, actorID string,
 			return nil, err
 		}
 		mentioned = append(mentioned, m.id)
-		if m.userType != "agent" || depth >= maxDepth {
+		// Mentions inside agent-authored content are informational: they must not
+		// spawn more runs. Agents delegate explicitly with relay.agents.invoke, so
+		// one human mention never fans out to every agent in the Space.
+		if m.userType != "agent" || depth > 0 || depth >= maxDepth {
 			continue
 		}
 		var agentID, model string
