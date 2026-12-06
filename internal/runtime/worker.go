@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +20,9 @@ import (
 )
 
 const (
+	// maxRunLogBytes caps a single append-only debug log so a runaway tool
+	// loop cannot fill the data volume.
+	maxRunLogBytes     = 8 << 20
 	jobLease           = 2 * time.Minute
 	leaseHeartbeat     = 30 * time.Second
 	pollInterval       = 750 * time.Millisecond
@@ -232,6 +237,9 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 		w.finishFailed(ctx, job, run, "context_failed", "Could not build the run context.", runTokenUsage{})
 		return
 	}
+	w.runLog(run.ID, "run start agent=@%s model=%s trigger_post=%s trigger_comment=%s\n--- system ---\n%s\n--- user ---\n%s",
+		agent.Username, run.Model, valueOrEmpty(run.TriggerPostID), valueOrEmpty(run.TriggerComment),
+		truncateRunes(prompt.System, 200000), truncateRunes(prompt.User, 200000))
 
 	maxDepth := 2
 	if w.cfg != nil && w.cfg.Agents.MaxAgentDepth > 0 {
@@ -317,6 +325,7 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 			req.ToolChoice = "auto"
 		}
 
+		w.logRequest(run.ID, iteration, req)
 		resp, err := w.client.Complete(runCtx, req)
 		if errors.Is(err, ErrToolsUnsupported) && len(req.Tools) > 0 {
 			toolsDisabled = true
@@ -345,6 +354,7 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 		}
 
 		usage.add(resp.Usage)
+		w.logResponse(run.ID, iteration, resp)
 		if maxCost > 0 && usage.cost > maxCost {
 			w.finishFailed(ctx, job, run, "cost_limit", "The run exceeded its cost limit.", usage)
 			return
@@ -399,6 +409,7 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 				if len(bytes.TrimSpace(rawArgs)) == 0 {
 					rawArgs = json.RawMessage(`{}`)
 				}
+				w.runLog(run.ID, "tool call %s args=%s", name, truncateRunes(call.Function.Arguments, 32000))
 				w.addEvent(ctx, run.ID, "tool_call", map[string]any{
 					"tool": name,
 					"args": truncateRunes(call.Function.Arguments, 1500),
@@ -433,6 +444,7 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 					}
 				}
 				resultJSON, err := json.Marshal(result)
+				w.runLog(run.ID, "tool result %s %s", name, truncateRunes(string(resultJSON), 64000))
 				if err != nil {
 					resultJSON = []byte(`{"ok":false,"error":{"code":"internal","message":"Internal error."}}`)
 				}
@@ -568,6 +580,50 @@ func resultStringPointer(value any) *string {
 	return nil
 }
 
+func (w *Worker) logRequest(runID string, iteration int, req *ChatRequest) {
+	raw, _ := json.Marshal(req.Messages)
+	names := make([]string, 0, len(req.Tools))
+	for _, tool := range req.Tools {
+		names = append(names, tool.Function.Name)
+	}
+	w.runLog(runID, "LLM request iteration=%d tools=%v messages=%s", iteration, names,
+		truncateRunes(string(raw), 200000))
+}
+
+func (w *Worker) logResponse(runID string, iteration int, resp *ChatResponse) {
+	if resp == nil {
+		return
+	}
+	for _, choice := range resp.Choices {
+		calls := make([]string, 0, len(choice.Message.ToolCalls))
+		for _, call := range choice.Message.ToolCalls {
+			calls = append(calls, call.Function.Name+"("+call.Function.Arguments+")")
+		}
+		w.runLog(runID, "LLM response iteration=%d content=%s tool_calls=%v finish=%s usage=%+v",
+			iteration, truncateRunes(choice.Message.Content, 100000), calls, choice.FinishReason, resp.Usage)
+	}
+}
+
+func (w *Worker) runLog(runID, format string, args ...any) {
+	if w.cfg == nil || w.cfg.DataDir == "" || runID == "" {
+		return
+	}
+	dir := filepath.Join(w.cfg.DataDir, "logs")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	path := filepath.Join(dir, filepath.Base(runID)+".log")
+	if info, err := os.Stat(path); err == nil && info.Size() >= maxRunLogBytes {
+		return
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	_, _ = fmt.Fprintf(file, "%s %s\n", time.Now().UTC().Format(time.RFC3339Nano), fmt.Sprintf(format, args...))
+}
+
 func (w *Worker) completeRun(ctx context.Context, job *store.Job, run *store.AgentRun,
 	agent *store.Agent, resultPost, resultComment string, usage runTokenUsage) {
 	if err := w.store.FinishRun(ctx, run.ID, "completed", resultPost, resultComment, "",
@@ -582,6 +638,8 @@ func (w *Worker) completeRun(ctx context.Context, job *store.Job, run *store.Age
 		"result_post_id":    resultPost,
 		"result_comment_id": resultComment,
 	})
+	w.runLog(run.ID, "run completed result_post=%s result_comment=%s cost=%.6f tokens=%d/%d",
+		resultPost, resultComment, usage.cost, usage.input, usage.output)
 	w.recordCost(ctx, run.ID, "")
 	w.emit(ctx, "agent.completed", run.SpaceID, agent.UserID, map[string]any{
 		"run_id":   run.ID,
@@ -602,6 +660,7 @@ func (w *Worker) finishFailed(ctx context.Context, job *store.Job, run *store.Ag
 		usage.input, usage.output, usage.cost); err != nil {
 		w.log.Error("fail agent run", "run_id", run.ID, "error", err)
 	}
+	w.runLog(run.ID, "run failed code=%s message=%s", code, message)
 	w.addEvent(ctx, run.ID, "error", map[string]any{"code": code, "message": message})
 	w.addEvent(ctx, run.ID, "finished", map[string]any{
 		"status":       "failed",
@@ -623,6 +682,7 @@ func (w *Worker) finishCancelled(ctx context.Context, job *store.Job, run *store
 		usage.input, usage.output, usage.cost); err != nil {
 		w.log.Error("cancel agent run", "run_id", run.ID, "error", err)
 	}
+	w.runLog(run.ID, "run cancelled")
 	w.addEvent(ctx, run.ID, "finished", map[string]any{
 		"status":       "cancelled",
 		"input_tokens": usage.input, "output_tokens": usage.output, "cost_usd": usage.cost,

@@ -3417,3 +3417,18 @@ code, pre, kbd, textarea, .mono-block, .artifact-editor-pane textarea {
   font-variant-ligatures: contextual common-ligatures;
   font-feature-settings: "calt" 1, "liga" 1;
 }
+
+.agent-run-log {
+  max-height: 45dvh;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg-muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

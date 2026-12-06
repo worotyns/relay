@@ -83,7 +83,7 @@ Runs hourly:
 
 - deletes orphaned media older than 24 h;
 - prunes events > 7 days, idempotency keys > 24 h, expired login tokens, completed jobs
-  > 7 days, agent run events > 30 days;
+  > 7 days, agent run events > 30 days, per-run debug logs in `data/logs/` > 30 days;
 - checkpoints WAL (`PRAGMA wal_checkpoint(TRUNCATE)`) when idle;
 - expires stale sessions.
 

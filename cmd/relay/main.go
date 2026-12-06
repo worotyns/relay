@@ -219,7 +219,7 @@ func runServer() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	cleanup := jobs.NewCleanup(st, med, log, time.Duration(cfg.Workers.CleanupIntervalMinutes)*time.Minute)
+	cleanup := jobs.NewCleanup(st, med, log, cfg.DataDir, time.Duration(cfg.Workers.CleanupIntervalMinutes)*time.Minute)
 	go cleanup.Run(ctx)
 	backups := jobs.NewBackup(st, log, filepath.Join(cfg.DataDir, "backups"),
 		time.Duration(cfg.Backups.IntervalMinutes)*time.Minute, cfg.Backups.Keep)

@@ -4,6 +4,9 @@ package jobs
 import (
 	"context"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/worotyns/relay/internal/media"
@@ -16,14 +19,15 @@ type Cleanup struct {
 	media    *media.Service
 	log      *slog.Logger
 	interval time.Duration
+	logDir   string
 }
 
 // NewCleanup creates the cleanup worker.
-func NewCleanup(st *store.Store, m *media.Service, log *slog.Logger, interval time.Duration) *Cleanup {
+func NewCleanup(st *store.Store, m *media.Service, log *slog.Logger, dataDir string, interval time.Duration) *Cleanup {
 	if interval <= 0 {
 		interval = time.Hour
 	}
-	return &Cleanup{store: st, media: m, log: log, interval: interval}
+	return &Cleanup{store: st, media: m, log: log, interval: interval, logDir: filepath.Join(dataDir, "logs")}
 }
 
 // Run blocks until the context is cancelled.
@@ -73,6 +77,10 @@ func (c *Cleanup) once(ctx context.Context) {
 	report("idempotency", n, err)
 	n, err = c.store.CleanupAgentRunEvents(ctx, 30*24*time.Hour)
 	report("agent_run_events", n, err)
+	if c.logDir != "" {
+		deleted, err := pruneFiles(c.logDir, 30*24*time.Hour)
+		report("agent_run_logs", deleted, err)
+	}
 
 	orphans, err := c.store.ListOrphanAttachments(ctx, 24*time.Hour)
 	if err != nil {
@@ -91,4 +99,33 @@ func (c *Cleanup) once(ctx context.Context) {
 	if _, err := c.store.DB().ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`); err != nil {
 		c.log.Warn("wal checkpoint", "error", err)
 	}
+}
+
+// pruneFiles removes regular files in dir older than maxAge and reports how
+// many were deleted. Missing directories are not an error.
+func pruneFiles(dir string, maxAge time.Duration) (int64, error) {
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	cutoff := time.Now().Add(-maxAge)
+	var deleted int64
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".log") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		if info.ModTime().Before(cutoff) {
+			if err := os.Remove(filepath.Join(dir, entry.Name())); err == nil {
+				deleted++
+			}
+		}
+	}
+	return deleted, nil
 }

@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { RefreshCw } from 'lucide-react'
+import { Copy, Download, RefreshCw } from 'lucide-react'
+import { useAuth } from '../app/AuthContext'
 import { useUI } from '../app/UIContext'
 import { api, errorMessage } from '../lib/api'
 import type { AgentRun, AgentRunEvent } from '../lib/types'
@@ -27,7 +29,10 @@ interface AgentRunDialogProps {
 
 export function AgentRunDialog({ runId, onClose }: AgentRunDialogProps) {
   const queryClient = useQueryClient()
+  const { user } = useAuth()
   const { toast } = useUI()
+  const [log, setLog] = useState<string | null>(null)
+  const [logBusy, setLogBusy] = useState(false)
   const query = useQuery({
     queryKey: ['agent-run', runId],
     enabled: Boolean(runId),
@@ -37,6 +42,40 @@ export function AgentRunDialog({ runId, onClose }: AgentRunDialogProps) {
     },
     queryFn: () => api.get<{ run: AgentRun; events: AgentRunEvent[] }>(`/agent-runs/${runId}`),
   })
+
+  const loadLog = async () => {
+    if (!runId) return
+    setLogBusy(true)
+    try {
+      const result = await api.get<{ log: string }>(`/agent-runs/${runId}/log`)
+      setLog(result.log)
+    } catch (err) {
+      toast(errorMessage(err), 'error')
+    } finally {
+      setLogBusy(false)
+    }
+  }
+
+  const copyLog = async () => {
+    if (!log) return
+    try {
+      await navigator.clipboard.writeText(log)
+      toast('Log copied.')
+    } catch {
+      toast('Could not copy the log.', 'error')
+    }
+  }
+
+  const downloadLog = () => {
+    if (!log || !run) return
+    const blob = new Blob([log], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `agent-run-${run.id}.log`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
 
   const run = query.data?.run
   const events = query.data?.events ?? []
@@ -98,6 +137,29 @@ export function AgentRunDialog({ runId, onClose }: AgentRunDialogProps) {
             <div>
               <div className="section-title mb-1">Prompt</div>
               <div className="mono-block max-h-32 overflow-auto whitespace-pre-wrap">{run.prompt}</div>
+            </div>
+          )}
+          {user?.is_instance_admin && (
+            <div>
+              <div className="flex items-center gap-2">
+                <div className="section-title">Raw log</div>
+                <button type="button" className="btn btn-sm" onClick={() => void loadLog()} disabled={logBusy}>
+                  {logBusy ? 'loading…' : 'load log'}
+                </button>
+                {log !== null && (
+                  <>
+                    <button type="button" className="btn btn-sm" onClick={() => void copyLog()}>
+                      <Copy size={11} /> copy
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={downloadLog}>
+                      <Download size={11} /> download
+                    </button>
+                  </>
+                )}
+              </div>
+              {log !== null && (
+                <pre className="agent-run-log">{log || '(empty log)'}</pre>
+              )}
             </div>
           )}
           <div>

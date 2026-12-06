@@ -154,6 +154,7 @@ GET    /agents/:id
 PATCH  /agents/:id
 POST   /agents/:id/invoke         { space_slug, prompt, post_id? }
 GET    /agent-runs/:id
+GET    /agent-runs/:id/log             → raw append-only run log (Instance Admin)
 POST   /agent-runs/:id/cancel
 POST   /agent-runs/:id/retry           → new queued run from a failed/cancelled one
 GET    /agents/:id/runs?limit&cursor

@@ -231,6 +231,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/posts/{id}/agent-comments", s.handleAgentComment)
 	mux.HandleFunc("GET /api/v1/agents/{id}/runs", s.handleAgentRuns)
 	mux.HandleFunc("GET /api/v1/agent-runs/{id}", s.handleGetRun)
+	mux.HandleFunc("GET /api/v1/agent-runs/{id}/log", s.handleGetRunLog)
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/cancel", s.handleCancelRun)
 	mux.HandleFunc("POST /api/v1/agent-runs/{id}/retry", s.handleRetryRun)
 
