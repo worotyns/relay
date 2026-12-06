@@ -18,14 +18,14 @@ interface CommentItemProps {
   postId: string
   depth?: number
   spaceSlug?: string
-  onReply: (target: Comment) => void
 }
 
-export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: CommentItemProps) {
+export function CommentItem({ comment, postId, depth = 0, spaceSlug }: CommentItemProps) {
   const { user, spaces } = useAuth()
   const queryClient = useQueryClient()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [replyOpen, setReplyOpen] = useState(false)
   const [agentOpen, setAgentOpen] = useState(false)
   const [editContent, setEditContent] = useState(comment.content)
   const [busy, setBusy] = useState(false)
@@ -116,7 +116,7 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: 
           >
             {() => (
               <>
-                <button type="button" role="menuitem" className="menu-item" onClick={() => onReply(comment)}>
+                <button type="button" role="menuitem" className="menu-item" onClick={() => setReplyOpen(true)}>
                   <Reply size={13} />
                   Reply to @{comment.author.username}
                 </button>
@@ -217,7 +217,10 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: 
           <button
             type="button"
             className="action-btn"
-            onClick={() => onReply(comment)}
+            onClick={() => {
+              setAgentOpen(false)
+              setReplyOpen((value) => !value)
+            }}
             aria-label={`Reply to @${comment.author.username}`}
             title={`Reply to @${comment.author.username}`}
           >
@@ -228,7 +231,10 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: 
             <button
               type="button"
               className="action-btn"
-              onClick={() => setAgentOpen((value) => !value)}
+              onClick={() => {
+                setReplyOpen(false)
+                setAgentOpen((value) => !value)
+              }}
               aria-label="Draft a reply with an agent"
               title="Ask an agent to prepare an email draft"
             >
@@ -237,6 +243,15 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: 
             </button>
           )}
         </div>
+      )}
+      {replyOpen && spaceSlug && (
+        <CommentComposer
+          postId={postId}
+          spaceSlug={spaceSlug}
+          target={comment}
+          onClearTarget={() => setReplyOpen(false)}
+          onPosted={() => setReplyOpen(false)}
+        />
       )}
       {agentOpen && spaceSlug && (
         <CommentComposer
@@ -258,7 +273,6 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: 
               postId={postId}
               depth={depth + 1}
               spaceSlug={spaceSlug}
-              onReply={onReply}
             />
           ))}
         </ul>

@@ -184,11 +184,6 @@ export function ThreadPage() {
                   comment={comment}
                   postId={postId}
                   spaceSlug={slug}
-                  onReply={(parent) => {
-                    setTarget(parent)
-                    setComposerOpen(true)
-                    setFocusSignal((n) => n + 1)
-                  }}
                 />
               ))}
             </ul>
