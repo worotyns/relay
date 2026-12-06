@@ -1,0 +1,178 @@
+# Collections
+
+Collections are small, schema-backed datasets owned by a Space. A human defines a JSON
+Schema once; people and agents add items that validate against it; agents query/count/sum
+them through tools instead of scraping prose.
+
+This is deliberately a **small structured store**, not a database builder: no relations,
+no formulas, no dashboards. SQLite + JSON1 + JSON Schema.
+
+## Example
+
+A Space defines `contacts`:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "email"],
+  "properties": {
+    "name":    { "type": "string" },
+    "email":   { "type": "string", "format": "email" },
+    "company": { "type": "string" },
+    "status":  { "type": "string", "enum": ["lead", "active", "closed"] },
+    "amount":  { "type": "number" },
+    "date":    { "type": "string", "format": "date" }
+  }
+}
+```
+
+An agent adds an item while working:
+
+```json
+{ "name": "Anna Kowalska", "email": "anna@example.com",
+  "company": "Acme", "status": "lead", "amount": 1200,
+  "date": "2026-03-04" }
+```
+
+Later:
+
+> How many contacts did we handle this year?
+
+The agent calls `relay.collections.query`:
+
+```json
+{
+  "collection": "contacts",
+  "aggregate": [{ "op": "count" }],
+  "filter": { "date": { "$gte": "2026-01-01", "$lt": "2027-01-01" } }
+}
+```
+
+> How much did we spend on hosting?
+
+```json
+{
+  "collection": "costs",
+  "filter": { "category": "hosting" },
+  "aggregate": [{ "op": "sum", "field": "amount" }]
+}
+```
+
+No semantic search or LLM arithmetic over raw files is needed for these questions.
+
+## Data model
+
+```sql
+collections
+  id, space_id, slug, name, description, schema_json,
+  current_schema_version, created_by, created_at, updated_at, archived_at
+
+collection_schema_versions
+  id, collection_id, version, schema_json, created_by, created_at
+
+collection_items
+  id, collection_id, schema_version, data_json,
+  created_by, source_post_id, source_comment_id,
+  created_at, updated_at, deleted_at
+```
+
+- `slug` unique per Space.
+- Schema is JSON Schema 2020-12, validated with
+  `github.com/santhosh-tekuri/jsonschema/v6` (pure Go, no CGO).
+- Items store the schema version they were created with. Schema updates create a new
+  version; existing items remain queryable and are not silently rewritten.
+- `source_post_id`/`source_comment_id` let an agent or human cite where an item came
+  from; the UI links back to the stream.
+- Indexes: `(space_id, slug)`, `(collection_id, created_at)`, and `json_extract`-based
+  querying on demand. Collections are small; no dynamic columns.
+
+## Query contract
+
+No SQL is exposed. A safe subset:
+
+```json
+{
+  "filter": {
+    "status": "active",
+    "amount": { "$gte": 100, "$lt": 5000 },
+    "$or": [{ "company": "Acme" }, { "company": "Globex" }]
+  },
+  "sort": [{ "field": "created_at", "dir": "desc" }],
+  "limit": 50,
+  "offset": 0,
+  "aggregate": [
+    { "op": "count" },
+    { "op": "sum", "field": "amount" },
+    { "op": "avg", "field": "amount" },
+    { "op": "group_by", "field": "status" }
+  ]
+}
+```
+
+Supported operators: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$contains`,
+`$exists`; logical `$and`/`$or` at the top level. Field names must be declared in the
+collection schema (or be `created_at`/`updated_at`), so they are safe to interpolate into
+`json_extract(data_json, '$.field')`.
+
+Aggregates: `count`, `sum`, `avg`, `min`, `max`, `group_by`. Multiple aggregates are
+allowed; the response is `{ "items": [...], "aggregates": {...}, "total": n }`.
+Limits: max 200 items, max 5000 scanned (return a clear `too_many` error; add indexes or
+filters instead).
+
+## Permissions
+
+| Action | Who |
+|---|---|
+| read collections/items | any authenticated user (Space read) |
+| create/update schema | Space admin, Instance Admin |
+| add item | Space admin/member, assigned agent |
+| edit/delete item | item creator, Space admin, Instance Admin |
+| query | Space reader, assigned agent |
+| MCP/agent access | scoped token + Space assignment |
+
+Agents cannot create or alter schemas; a human defines the contract. Agents add and query
+items. Vault content is never a collection source.
+
+## Agent / MCP tools
+
+Native tools (and therefore MCP tools with the same permission checks):
+
+```
+relay.collections.list   { space_slug? }
+relay.collections.get    { space_slug, collection }        → schema + count
+relay.collections.add    { space_slug, collection, item, post_id? }
+relay.collections.query  { space_slug, collection, filter?, sort?, limit?, aggregate? }
+```
+
+- `add` validates against the current schema and returns the new item id.
+- `query` returns rows + aggregates; the model does the final sentence, not arithmetic
+  over raw text.
+- Writes require the agent to be assigned to the Space and the Space's tool allowlist to
+  include the collection tools. Reads require Space read access.
+- New token scopes: `collections:read`, `collections:write`; `agents:invoke` remains for
+  human MCP clients.
+- Add collection tools to the default agent allowlist (they are bounded and useful).
+
+## UI
+
+- `/s/:slug/collections`: list of collections with item counts and schema version.
+- Collection detail: schema (read-only for members), item table with dynamic columns from
+  the schema, add/edit item, source link, filter/sort controls.
+- Schema editor (admin): JSON editor with validation errors; saving creates a new schema
+  version with a warning that existing items are not rewritten.
+- Item editor: generated fields for simple types (string/number/boolean/date/enum) with a
+  raw JSON fallback. Keep it small; agents are the primary writers.
+- Command palette: "Collections", "Add item…".
+- Optional `%collection` reference later; not needed for v1.
+
+## Testing
+
+- JSON Schema validation (required, types, enum, format, additionalProperties).
+- Add/query with filters, ranges, `$in`, `$or`, sort, count/sum/avg/group_by.
+- Scope: Space read/write; agent tool permissions; schema admin-only.
+- Schema versioning: old items remain readable after a schema update.
+- Source links and item deletion.
+- Query field whitelist prevents injection/unknown fields.
+- MCP tool parity and token scopes.

@@ -59,4 +59,8 @@ dashboards, multiple databases, multi-machine SQLite writes, offline Vault sync.
 | [12-operations.md](12-operations.md) | diagnostics, CLI, backups |
 | [13-testing.md](13-testing.md) | test matrix and verification |
 | [14-roadmap.md](14-roadmap.md) | phases and definition of done |
+| [18-email.md](18-email.md) | IMAP/POP3 inbound, SMTP replies, mail routing |
+| [19-artifacts.md](19-artifacts.md) | Markdown artifacts, explicit references, MCP |
+| [20-post-move.md](20-post-move.md) | moving a post between Spaces |
+| [21-collections.md](21-collections.md) | schema-backed Space datasets and agent queries |
 | [decisions/0001-stack.md](decisions/0001-stack.md) | stack rationale and constraints |
