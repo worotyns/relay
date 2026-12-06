@@ -307,7 +307,12 @@ func (s *Store) DeletePost(ctx context.Context, id, actorID string, isAdmin bool
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE posts SET deleted_at = ?, updated_at = ? WHERE id = ?`,
 		Now(), Now(), id)
-	return err
+	if err != nil {
+		return err
+	}
+	_ = s.CancelQueuedMailForPost(ctx, id)
+	_ = s.CancelRunsForPost(ctx, id)
+	return nil
 }
 
 // Hydration -----------------------------------------------------------------

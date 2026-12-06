@@ -179,3 +179,55 @@ func TestEmailGuestReplyDoesNotWakeAgent(t *testing.T) {
 		t.Fatalf("email guest woke the agent: %+v", runs)
 	}
 }
+
+func TestDeleteCommentCancelsQueuedMailAndRuns(t *testing.T) {
+	st, admin, sp := collectionFixture(t)
+	ctx := context.Background()
+	agent, err := st.CreateAgent(ctx, "cancelbot", "Cancel", "openrouter", "test/model", "x", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSpaceAgent(ctx, sp.ID, agent.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	post, err := st.CreatePost(ctx, store.CreatePostInput{
+		SpaceID: sp.ID, AuthorID: admin.ID, Content: "Root", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	comment, err := st.CreateComment(ctx, store.CreateCommentInput{
+		PostID: post.ID, AuthorID: admin.ID, Content: "@cancelbot hello", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := st.CreateRun(ctx, agent.ID, sp.ID, &post.ID, &comment.ID, "hello", 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.EnqueueMailOutbox(ctx, store.MailOutbox{
+		ToEmail: "guest@example.com", Subject: "Reply",
+		BodyText: "body", BodyHTML: "<p>body</p>",
+		HeadersJSON: `{"X-Relay-Post-Id":"` + post.ID + `","X-Relay-Comment-Id":"` + comment.ID + `"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteComment(ctx, comment.ID, admin.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	var outbox int
+	if err := st.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM mail_outbox`).Scan(&outbox); err != nil {
+		t.Fatal(err)
+	}
+	if outbox != 0 {
+		t.Fatalf("queued notification survived deletion: %d", outbox)
+	}
+	run, err = st.GetRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Status != "cancelled" {
+		t.Fatalf("run status = %s, want cancelled", run.Status)
+	}
+}

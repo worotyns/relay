@@ -237,6 +237,8 @@ per sender/domain, cap message size, and require DKIM/SPF signals for `open`.
 - Guest replies → resolved by `In-Reply-To`/`References`/`[id:…]`, attributed to the
   guest user, and appears as a normal comment.
 - Guests never receive other Spaces, mentions outside their thread, or Vault content.
+- Deleting a post/comment cancels queued email notifications and pending agent runs for
+  it. Mail already handed to SMTP cannot be recalled.
 - Email guests cannot trigger agents, even with an explicit `@agent`; agents are only
   woken by authenticated human replies/mentions.
 - If a guest is later invited/registers, the email history stays attached to the user.

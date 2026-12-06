@@ -303,7 +303,12 @@ func (s *Store) DeleteComment(ctx context.Context, id, actorID string, isAdmin b
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE comments SET deleted_at = ?, updated_at = ? WHERE id = ?`,
 		Now(), Now(), id)
-	return err
+	if err != nil {
+		return err
+	}
+	_ = s.CancelQueuedMailForComment(ctx, id)
+	_ = s.CancelRunsForComment(ctx, id)
+	return nil
 }
 
 func (s *Store) hydrateComments(ctx context.Context, comments []*Comment, viewerID string) error {
