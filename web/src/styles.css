@@ -3275,3 +3275,50 @@ hr {
     min-height: 50dvh;
   }
 }
+
+/* agent presets */
+.agent-presets {
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.agent-preset-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.agent-preset {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  text-align: left;
+}
+
+.agent-preset:hover {
+  border-color: var(--purple);
+  background: color-mix(in srgb, var(--purple) 8%, var(--bg));
+}
+
+.agent-preset strong {
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.agent-preset span {
+  color: var(--fg-faint);
+  font-size: 9.5px;
+}
+
+@media (max-width: 640px) {
+  .agent-preset-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

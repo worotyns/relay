@@ -10,6 +10,8 @@ shared OpenPGP Vault that the server can never read.
 - **Keyboard-first.** `Cmd/Ctrl+K`, `J/K`, `R`, `N`, `/`, `?`.
 - **Light or dark.** System-following theme by default; switch in `Cmd/Ctrl+K`.
 - **One instance, many Spaces.** One SQLite database, shared visibility, role overrides.
+- **Agent presets.** Writer, Researcher and Operator templates set the prompt, tools and
+  MCP search wiring for a first run.
 - **Agents are participants.** Mention or reply to an agent; a durable SQLite job runs it.
   Agents can create posts/comments, use outbound MCP tools, invoke subagents within depth
   limits, and get sanitized failure reasons in the UI. Per-agent Relay permissions are

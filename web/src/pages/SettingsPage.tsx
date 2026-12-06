@@ -16,8 +16,9 @@ import {
   subscribeToPush,
   unsubscribeFromPush,
 } from '../lib/pwa'
-import type { APIToken, APITokenCreated, Agent, MailQuarantineItem, MailStatus, NotificationPrefs, Page, Space } from '../lib/types'
+import type { APIToken, APITokenCreated, Agent, MCPServerInfo, MailQuarantineItem, MailStatus, NotificationPrefs, Page, Space } from '../lib/types'
 import { cn } from '../lib/utils'
+import { AGENT_PRESETS, type AgentPreset } from '../lib/agentPresets'
 import { Avatar } from '../components/Avatar'
 import { Dialog } from '../components/Dialog'
 import { SpaceAgentsDialog } from '../components/SpaceAgentsDialog'
@@ -92,7 +93,6 @@ function ProfileForm() {
   const [username, setUsername] = useState(user?.username ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
@@ -366,6 +366,28 @@ function CreateAgentForm() {
   const [toolPermissions, setToolPermissions] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const mcpQuery = useQuery({
+    queryKey: ['mcp-servers'],
+    queryFn: () => api.get<{ items: MCPServerInfo[] }>('/mcp-servers'),
+    staleTime: 60_000,
+  })
+
+  const applyPreset = (preset: AgentPreset) => {
+    setUsername(preset.username)
+    setDisplayName(preset.displayName)
+    setModel(preset.model)
+    setSystemPrompt(preset.systemPrompt)
+    setToolPermissions(preset.tools)
+    const available = mcpQuery.data ? new Set(mcpQuery.data.items.map((server) => server.id)) : null
+    const wanted = preset.mcpServers ?? []
+    const selected = available ? wanted.filter((id) => available.has(id)) : wanted
+    setMCPServers(selected)
+    if (available && selected.length < wanted.length) {
+      toast(`Preset applied. MCP not configured: ${wanted.filter((id) => !available.has(id)).join(', ')}`, 'error')
+    } else {
+      toast(`${preset.label} preset applied.`, 'success')
+    }
+  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -414,6 +436,22 @@ function CreateAgentForm() {
       </div>
       <Dialog open={open} onClose={() => setOpen(false)} title="Create agent" size="wide">
         <form onSubmit={submit}>
+          <div className="agent-presets">
+            <div className="field-help">Start from a preset — you can edit everything after.</div>
+            <div className="agent-preset-row">
+              {AGENT_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="agent-preset"
+                  onClick={() => applyPreset(preset)}
+                >
+                  <strong>{preset.label}</strong>
+                  <span>{preset.tagline}</span>
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="field-row">
             <div className="field">
               <label htmlFor="agent-username">Username</label>

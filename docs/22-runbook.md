@@ -133,6 +133,29 @@ The command prints a one-time login link; it also promotes the user to Instance 
    them further. Mentions inside agent replies never trigger more agents — delegation is
    explicit via `relay.agents.invoke`.
 
+### Agent presets
+
+The create dialog has three starting points. They fill username, prompt, tools and (for
+Researcher) the Exa MCP server when configured; everything remains editable.
+
+| Preset | Use it for | Tools |
+|---|---|---|
+| **Writer** | briefs → publishable Markdown | read, post/comment create, collections query, agent invoke |
+| **Researcher** | web research with sources | Writer tools + `exa_search` MCP |
+| **Operator** | collections, schemas, cost stats | Writer tools + collection create/update/add |
+
+The model field is left blank so the instance default applies. Examples:
+
+```text
+@writer napisz artykuł o modelu SaaS na podstawie $brief.md
+@researcher sprawdź, jakie są ceny podobnych narzędzi w 2026
+@operator utwórz kolekcję contacts i dodaj Annę
+@operator ile kosztowały runy deepseek w tym tygodniu?
+```
+
+If Exa is not configured (`agents.mcp_servers` in `config.yaml`), Researcher still works
+from Relay context but has no web search; the preset shows a warning.
+
 ### Outbound MCP tools
 
 Configure instance servers in `config.yaml` (see the Exa example), restart, then select
