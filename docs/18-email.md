@@ -11,8 +11,10 @@ directions, without turning email into an unauthenticated write API.
   addressing. Multi-account is a later extension.
 - Inbound processing is a durable worker, not an HTTP handler. Raw mail is deduplicated
   by `Message-ID`; failures go to a quarantine table, never silently disappear.
-- Outbound notifications use SMTP and set proper `Message-ID` / `In-Reply-To` /
-  `References` headers, so a normal email reply lands in the right thread.
+- Outbound notifications and `/mail` messages use proper `Message-ID` /
+  `In-Reply-To` / `References` headers, and their IDs are stored in `mail_threads`, so a
+  normal email reply lands in the right thread. Migration `0015` backfills mappings for
+  older outbox rows.
 - **Email-only guests are first-class.** A public `contact@domain` inbox can create a
   lightweight guest identity from the sender address and route the message into a Space.
   Guests never log in to Relay, never get API/Vault/agent access, and only participate by

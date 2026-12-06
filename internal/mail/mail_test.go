@@ -707,3 +707,55 @@ func TestNotificationThreadsHeadersAndHidesGuestHandles(t *testing.T) {
 		t.Fatalf("guest reply did not thread under original: %+v", comments)
 	}
 }
+
+func TestManualReplySetsThreadHeaders(t *testing.T) {
+	h := setup(t)
+	h.cfg.Mail.Outbound.ManualSend = true
+	ctx := context.Background()
+	post, err := h.store.CreatePost(ctx, store.CreatePostInput{
+		SpaceID: h.space.ID, AuthorID: h.admin.ID, Content: "Thread root", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest, err := h.store.CreateGuestUser(ctx, "lead@example.com", "Lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := h.store.CreateComment(ctx, store.CreateCommentInput{
+		PostID: post.ID, AuthorID: guest.ID, Content: "Original email", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.AddMailThread(ctx, "lead-original@example.com", &post.ID, &original.ID); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := h.store.CreateComment(ctx, store.CreateCommentInput{
+		PostID: post.ID, AuthorID: h.admin.ID, ParentID: &original.ID,
+		Content: "Manual reply body", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.SendManual(ctx, ManualMessage{
+		User: h.admin, Space: h.space, PostID: &post.ID, CommentID: &reply.ID,
+		To: []string{"lead@example.com"}, Subject: "Re: Thread root", Body: "Manual reply body",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := h.svc.SendOnce(ctx); err != nil || n != 1 {
+		t.Fatalf("send: n=%d err=%v", n, err)
+	}
+	raw := string(h.sender.sent[0].raw)
+	for _, want := range []string{
+		"In-Reply-To: <lead-original@example.com>",
+		"References: <lead-original@example.com>",
+		"X-Relay-Post-Id: " + post.ID,
+		"X-Relay-Comment-Id: " + reply.ID,
+	} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("missing %q in manual outbound:\n%s", want, raw)
+		}
+	}
+}
