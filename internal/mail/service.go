@@ -118,6 +118,9 @@ func (s *Service) PollOnce(ctx context.Context) (PollResult, error) {
 		_ = s.store.SetMailAccountError(ctx, acct.ID, err)
 		return res, err
 	}
+	// A successful poll clears a previous transient error even when the
+	// mailbox has no new messages.
+	_ = s.store.ClearMailAccountError(ctx, acct.ID)
 	res.Fetched = len(msgs)
 	for _, msg := range msgs {
 		if msg.TooLarge {
@@ -569,7 +572,13 @@ func (s *Service) Test(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	return s.fetcher.Test(ctx)
+	if err := s.fetcher.Test(ctx); err != nil {
+		return err
+	}
+	if acct, err := s.ensureAccount(ctx); err == nil {
+		_ = s.store.ClearMailAccountError(ctx, acct.ID)
+	}
+	return nil
 }
 
 // EnqueueTest enqueues a test outbound message.

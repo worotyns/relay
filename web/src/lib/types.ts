@@ -457,6 +457,16 @@ export interface MailAccount {
   created_at: string
 }
 
+export interface MailOutboxItem {
+  id: string
+  to_email: string
+  subject: string
+  status: string
+  attempts: number
+  last_error?: string | null
+  created_at: string
+}
+
 export interface MailStats {
   processed: number
   failed: number

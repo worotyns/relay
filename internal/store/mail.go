@@ -154,6 +154,13 @@ func (s *Store) SaveMailCursor(ctx context.Context, id string, uidvalidity, uid 
 	return err
 }
 
+// ClearMailAccountError forgets a stale inbound poll error after a successful
+// fetch or connection test.
+func (s *Store) ClearMailAccountError(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE mail_accounts SET last_error = NULL WHERE id = ?`, id)
+	return err
+}
+
 // SetMailAccountError records poll failure details for diagnostics.
 func (s *Store) SetMailAccountError(ctx context.Context, id string, cause error) error {
 	msg := ""
@@ -368,6 +375,37 @@ func (s *Store) LatestMailThreadForPost(ctx context.Context, postID string) (*Ma
 	}
 	_ = json.Unmarshal([]byte(refs), &t.References)
 	return &t, nil
+}
+
+// ListMailOutbox returns recent outbound rows for admin diagnostics.
+func (s *Store) ListMailOutbox(ctx context.Context, status string, limit int) ([]MailOutbox, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,to_email,subject,status,attempts,
+		last_error,created_at FROM mail_outbox
+		WHERE (? = '' OR status = ?) ORDER BY created_at DESC LIMIT ?`, status, status, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MailOutbox{}
+	for rows.Next() {
+		var m MailOutbox
+		var userID, lastErr sql.NullString
+		if err := rows.Scan(&m.ID, &userID, &m.ToEmail, &m.Subject, &m.Status, &m.Attempts,
+			&lastErr, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		if userID.Valid {
+			m.UserID = &userID.String
+		}
+		if lastErr.Valid {
+			m.LastError = &lastErr.String
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
 }
 
 // EnqueueMailOutbox appends a durable notification email.

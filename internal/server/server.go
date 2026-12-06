@@ -256,6 +256,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/v1/notifications/email", s.handleSetEmailPrefs)
 
 	// Admin
+	mux.HandleFunc("POST /api/v1/invites", s.handleCreateInvite)
 	mux.HandleFunc("GET /api/v1/admin/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /api/v1/admin/diagnostics/litestream", s.handleDiagnosticsLitestream)
 	mux.HandleFunc("GET /api/v1/admin/mail", s.handleMailStatus)
@@ -264,6 +265,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/v1/mail/drafts/{id}", s.handleUpdateMailDraft)
 	mux.HandleFunc("POST /api/v1/mail/drafts/{id}/approve", s.handleApproveMailDraft)
 	mux.HandleFunc("DELETE /api/v1/mail/drafts/{id}", s.handleDiscardMailDraft)
+	mux.HandleFunc("GET /api/v1/admin/mail/outbox", s.handleMailOutbox)
 	mux.HandleFunc("GET /api/v1/admin/mail/quarantine", s.handleMailQuarantine)
 	mux.HandleFunc("POST /api/v1/admin/mail/quarantine/{id}/retry", s.handleMailQuarantineRetry)
 	mux.HandleFunc("POST /api/v1/admin/mail/quarantine/{id}/discard", s.handleMailQuarantineDiscard)

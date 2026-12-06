@@ -16,7 +16,7 @@ import {
   subscribeToPush,
   unsubscribeFromPush,
 } from '../lib/pwa'
-import type { APIToken, APITokenCreated, Agent, MCPServerInfo, MailQuarantineItem, MailStatus, NotificationPrefs, Page, Space } from '../lib/types'
+import type { APIToken, APITokenCreated, Agent, MCPServerInfo, MailOutboxItem, MailQuarantineItem, MailStatus, NotificationPrefs, Page, Space } from '../lib/types'
 import { cn } from '../lib/utils'
 import { AGENT_PRESETS, type AgentPreset } from '../lib/agentPresets'
 import { Avatar } from '../components/Avatar'
@@ -26,6 +26,7 @@ import { AgentEditorDialog } from '../components/AgentEditorDialog'
 import { MCPPicker } from '../components/MCPPicker'
 import { AgentPermissionsPicker } from '../components/AgentPermissionsPicker'
 import { AgentRunsDialog } from '../components/AgentRunsDialog'
+import { InviteDialog } from '../components/InviteDialog'
 
 export function SettingsPage() {
   const { user, logout } = useAuth()
@@ -129,9 +130,10 @@ function ProfileForm() {
 }
 
 function SpacesSection() {
-  const { spaces } = useAuth()
+  const { spaces, user } = useAuth()
   const { openCreateSpace, openMembers } = useUI()
   const [showArchived, setShowArchived] = useState(false)
+  const [inviteOpen, setInviteOpen] = useState(false)
   const archived = spaces.filter((space) => space.archived_at)
   const visible = showArchived ? spaces : spaces.filter((space) => !space.archived_at)
   return (
@@ -143,6 +145,12 @@ function SpacesSection() {
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowArchived((value) => !value)}>
               <Archive size={12} />
               {showArchived ? 'hide archived' : `show archived (${archived.length})`}
+            </button>
+          )}
+          {user?.is_instance_admin && (
+            <button type="button" className="btn btn-sm" onClick={() => setInviteOpen(true)}>
+              <Mail size={12} />
+              invite
             </button>
           )}
           <button type="button" className="btn btn-sm" onClick={openCreateSpace}>
@@ -160,6 +168,7 @@ function SpacesSection() {
           <SpaceRow key={space.id} space={space} onMembers={() => openMembers(space.slug)} />
         ))
       )}
+      <InviteDialog open={inviteOpen} onClose={() => setInviteOpen(false)} />
     </section>
   )
 }
@@ -691,6 +700,11 @@ function MailAdminSection() {
     queryKey: ['mail-quarantine'],
     queryFn: () => api.get<Page<MailQuarantineItem>>('/admin/mail/quarantine'),
   })
+  const outboxQuery = useQuery({
+    queryKey: ['mail-outbox'],
+    enabled: Boolean(statusQuery.data?.stats?.outbox_failed),
+    queryFn: () => api.get<Page<MailOutboxItem>>('/admin/mail/outbox?status=failed&limit=20'),
+  })
   const [testTo, setTestTo] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -746,7 +760,7 @@ function MailAdminSection() {
             <div className="settings-row-main">
               <div className="settings-row-title">
                 {status.enabled ? 'Inbound enabled' : 'Inbound disabled'}
-                {status.account?.last_error && <span className="ml-2 text-[9px] uppercase text-red">error</span>}
+                {status.account?.last_error && <span className="ml-2 text-[9px] uppercase text-red">inbound error</span>}
               </div>
               <div className="settings-row-sub">
                 {status.address || 'no address'} · {status.inbound_driver}/{status.host}:{status.port} ·{' '}
@@ -760,9 +774,19 @@ function MailAdminSection() {
               <div className="settings-row-sub">
                 last poll {status.account?.last_poll_at ? new Date(status.account.last_poll_at).toLocaleString() : 'never'}
                 {' '}· uid {status.account?.last_uid ?? 0}
-                {' '}· outbox {status.stats?.outbox ?? 0}
                 {' '}· quarantine {status.stats?.quarantined ?? 0}
               </div>
+              <div className="settings-row-sub">
+                outbound {status.outbound_enabled ? `enabled · ${status.outbound_from}` : 'disabled'}
+                {' '}· outbox {status.stats?.outbox ?? 0} queued
+                {' '}· failed {status.stats?.outbox_failed ?? 0}
+              </div>
+              {(status.stats?.outbox_failed ?? 0) > 0 && (
+                <div className="text-[10px] text-red">
+                  {status.stats?.outbox_failed} outbound message(s) failed; inbound errors above do
+                  not affect delivery.
+                </div>
+              )}
               {status.account?.last_error && (
                 <div className="text-[10px] text-red">{status.account.last_error}</div>
               )}
@@ -783,6 +807,25 @@ function MailAdminSection() {
               <span className="text-[10px] text-faint">a test email is queued on the next outbox run</span>
             )}
           </div>
+          {(outboxQuery.data?.items.length ?? 0) > 0 && (
+            <div className="mt-2 border-t border-border pt-2">
+              <div className="section-title mb-1">Outbound failures</div>
+              {outboxQuery.data!.items.map((item) => (
+                <div key={item.id} className="settings-row">
+                  <div className="settings-row-main">
+                    <div className="settings-row-title">
+                      {item.subject || '(no subject)'}
+                      <span className="ml-2 text-[9px] uppercase text-red">{item.status}</span>
+                    </div>
+                    <div className="settings-row-sub">
+                      {item.to_email} · attempts {item.attempts} · {new Date(item.created_at).toLocaleString()}
+                    </div>
+                    {item.last_error && <div className="text-[10px] text-red">{item.last_error}</div>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="mt-2 border-t border-border pt-2">
             <div className="section-title mb-1">Quarantine</div>
             {quarantineQuery.isLoading ? (

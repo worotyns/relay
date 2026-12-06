@@ -42,11 +42,21 @@ var usernameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
 // RequestLink issues a magic link if the email is allowed. It intentionally
 // reports success regardless of allowlist membership to prevent enumeration.
 func (s *Service) RequestLink(ctx context.Context, email, ip string) error {
+	return s.requestLink(ctx, email, ip, false)
+}
+
+// RequestInviteLink bypasses the normal auth allowlist for an admin-created
+// invitation. The invite row itself grants the memberships after login.
+func (s *Service) RequestInviteLink(ctx context.Context, email, ip string) error {
+	return s.requestLink(ctx, email, ip, true)
+}
+
+func (s *Service) requestLink(ctx context.Context, email, ip string, invited bool) error {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if email == "" || !strings.Contains(email, "@") {
 		return store.ErrInvalid
 	}
-	if !s.cfg.EmailAllowed(email) {
+	if !invited && !s.cfg.EmailAllowed(email) {
 		if s.log != nil {
 			s.log.Info("magic link skipped for disallowed email", "email", redactEmail(email))
 		}
@@ -111,6 +121,13 @@ func (s *Service) Verify(ctx context.Context, rawToken, ua, ip string) (*store.U
 	if user.IsEmailGuest || user.UserType == "guest" {
 		// Email-only guests have no login, API, Vault or agent access.
 		return nil, "", "", store.ErrForbidden
+	}
+	if n, ierr := s.store.AcceptPendingInvitations(ctx, user.ID, user.Email); ierr != nil {
+		if s.log != nil {
+			s.log.Warn("accept pending invitations", "user_id", user.ID, "error", ierr)
+		}
+	} else if n > 0 && s.log != nil {
+		s.log.Info("accepted invitations", "user_id", user.ID, "count", n)
 	}
 
 	sessionRaw, sessionHash, err := randomToken(32)
