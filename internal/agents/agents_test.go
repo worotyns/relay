@@ -693,3 +693,54 @@ func TestAgentMentionChainDoesNotFanOut(t *testing.T) {
 		t.Fatalf("trigger agent gained runs: %d -> %d", agentRuns, len(again))
 	}
 }
+
+func TestContextInjectsReferencedCollectionSchemaOnly(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	ctx := context.Background()
+
+	schema := json.RawMessage(`{
+		"$schema":"https://json-schema.org/draft/2020-12/schema",
+		"type":"object","additionalProperties":false,
+		"required":["name"],"properties":{"name":{"type":"string"},"amount":{"type":"number"}}
+	}`)
+	contacts, err := st.CreateCollection(ctx, f.space.ID, f.admin.ID, "contacts", "Contacts", "", schema)
+	if err != nil {
+		t.Fatalf("collection: %v", err)
+	}
+	if _, err := st.CreateCollection(ctx, f.space.ID, f.admin.ID, "unused", "Unused", "", schema); err != nil {
+		t.Fatalf("unused collection: %v", err)
+	}
+	if _, err := st.AddCollectionItem(ctx, contacts.ID, f.admin.ID,
+		json.RawMessage(`{"name":"Anna","amount":1200}`), nil, nil); err != nil {
+		t.Fatalf("item: %v", err)
+	}
+
+	post, err := st.CreatePost(ctx, store.CreatePostInput{
+		SpaceID: f.space.ID, AuthorID: f.admin.ID,
+		Content: "Summarise %contacts without listing every row", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	run := &store.AgentRun{
+		ID: "run-collections", AgentID: f.agent.ID, SpaceID: f.space.ID,
+		TriggerPostID: &post.ID, Depth: 0,
+	}
+	prompt, err := NewContextBuilder(st).Build(ctx, f.agent, run)
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	if !strings.Contains(prompt.System, "<collection_reference") ||
+		!strings.Contains(prompt.System, `slug="contacts"`) ||
+		!strings.Contains(prompt.System, `items="1"`) ||
+		!strings.Contains(prompt.System, `"amount"`) {
+		t.Fatalf("referenced collection not injected:\n%s", prompt.System)
+	}
+	if strings.Contains(prompt.System, `slug="unused"`) {
+		t.Fatal("unreferenced collection leaked into context")
+	}
+	if strings.Contains(prompt.System, "Anna") {
+		t.Fatal("collection items must not be injected, only the schema")
+	}
+}

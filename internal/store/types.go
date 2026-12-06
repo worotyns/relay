@@ -88,6 +88,15 @@ type ArtifactRef struct {
 	SpaceSlug string `json:"space_slug"`
 }
 
+// CollectionRef is the compact identity embedded in posts and comments.
+type CollectionRef struct {
+	ID        string `json:"id"`
+	Slug      string `json:"slug"`
+	Name      string `json:"name"`
+	SpaceSlug string `json:"space_slug"`
+	ItemCount int    `json:"item_count"`
+}
+
 // Artifact is a durable Markdown document. Content is populated by detail reads
 // and omitted from list responses.
 type Artifact struct {
@@ -167,6 +176,7 @@ type Post struct {
 	CommentCount  int             `json:"comment_count"`
 	Mentions      []MentionRef    `json:"mentions"`
 	Artifacts     []ArtifactRef   `json:"artifacts"`
+	Collections   []CollectionRef `json:"collections"`
 	AgentRun      *AgentRunRef    `json:"agent_run,omitempty"`
 	EmailCard     *EmailCard      `json:"email_card,omitempty"`
 	ReplyToPostID *string         `json:"reply_to_post_id,omitempty"`
@@ -182,20 +192,21 @@ type Post struct {
 
 // Comment belongs to a post, with at most one reply level.
 type Comment struct {
-	ID          string        `json:"id"`
-	PostID      string        `json:"post_id"`
-	ParentID    *string       `json:"parent_id"`
-	Author      Author        `json:"author"`
-	Content     string        `json:"content"`
-	Attachments []Attachment  `json:"attachments"`
-	Reactions   []Reaction    `json:"reactions"`
-	Mentions    []MentionRef  `json:"mentions"`
-	Artifacts   []ArtifactRef `json:"artifacts"`
-	EmailCard   *EmailCard    `json:"email_card,omitempty"`
-	Replies     []Comment     `json:"replies,omitempty"`
-	CreatedAt   string        `json:"created_at"`
-	UpdatedAt   string        `json:"updated_at"`
-	DeletedAt   *string       `json:"deleted_at"`
+	ID          string          `json:"id"`
+	PostID      string          `json:"post_id"`
+	ParentID    *string         `json:"parent_id"`
+	Author      Author          `json:"author"`
+	Content     string          `json:"content"`
+	Attachments []Attachment    `json:"attachments"`
+	Reactions   []Reaction      `json:"reactions"`
+	Mentions    []MentionRef    `json:"mentions"`
+	Artifacts   []ArtifactRef   `json:"artifacts"`
+	Collections []CollectionRef `json:"collections"`
+	EmailCard   *EmailCard      `json:"email_card,omitempty"`
+	Replies     []Comment       `json:"replies,omitempty"`
+	CreatedAt   string          `json:"created_at"`
+	UpdatedAt   string          `json:"updated_at"`
+	DeletedAt   *string         `json:"deleted_at"`
 }
 
 // Thread is a post with its comments.

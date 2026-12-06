@@ -344,3 +344,59 @@ func TestCollectionItemDeleteAndListItemPagination(t *testing.T) {
 		t.Fatalf("deleted item should be hidden: %v", err)
 	}
 }
+
+func TestCollectionReferencesHydrateAndResync(t *testing.T) {
+	st, admin, sp := collectionFixture(t)
+	ctx := context.Background()
+
+	c, err := st.CreateCollection(ctx, sp.ID, admin.ID, "contacts", "Contacts", "", json.RawMessage(contactsSchema))
+	if err != nil {
+		t.Fatal(err)
+	}
+	addContact(t, st, admin, c.ID, `{"name":"Anna","email":"anna@example.com"}`)
+
+	post, err := st.CreatePost(ctx, store.CreatePostInput{
+		SpaceID: sp.ID, AuthorID: admin.ID,
+		Content:       "See %contacts and %general/contacts; %missing stays literal.",
+		MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(post.Collections) != 1 {
+		t.Fatalf("post refs = %+v", post.Collections)
+	}
+	ref := post.Collections[0]
+	if ref.Slug != "contacts" || ref.Name != "Contacts" || ref.ItemCount != 1 || ref.SpaceSlug != "general" {
+		t.Fatalf("unexpected post ref: %+v", ref)
+	}
+
+	comment, err := st.CreateComment(ctx, store.CreateCommentInput{
+		PostID: post.ID, AuthorID: admin.ID, Content: "Also %contacts", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(comment.Collections) != 1 || comment.Collections[0].Slug != "contacts" {
+		t.Fatalf("comment refs = %+v", comment.Collections)
+	}
+
+	updated, err := st.UpdatePost(ctx, post.ID, admin.ID, "No references now", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Collections) != 0 {
+		t.Fatalf("stale refs after edit: %+v", updated.Collections)
+	}
+
+	if err := st.DeleteComment(ctx, comment.ID, admin.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := st.GetComment(ctx, comment.ID, admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.Collections) != 0 {
+		t.Fatalf("deleted comment leaked refs: %+v", loaded.Collections)
+	}
+}

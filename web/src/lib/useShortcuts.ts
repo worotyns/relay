@@ -6,6 +6,9 @@ export interface ShortcutHandlers {
   onSpaces?: () => void
   onAll?: () => void
   onVault?: () => void
+  onSettings?: () => void
+  onArtifacts?: () => void
+  onCollections?: () => void
   onNext?: () => void
   onPrev?: () => void
   onOpen?: () => void
@@ -62,20 +65,38 @@ export function useShortcuts(handlers: ShortcutHandlers, enabled = true) {
       if (event.metaKey || event.ctrlKey || event.altKey) return
 
       const key = event.key
+      const lower = key.toLowerCase()
 
-      if (gTimer && !event.shiftKey) {
-        const lower = key.toLowerCase()
-        if (lower === 's' || lower === 'a' || lower === 'v') {
+      if (gTimer) {
+        if (lower === 's' || lower === 'a' || lower === 'v' ||
+          lower === 'e' || lower === 'f' || lower === 'c') {
           event.preventDefault()
           clearG()
-          if (lower === 's') h.onSpaces?.()
-          else if (lower === 'a') h.onAll?.()
-          else h.onVault?.()
+          switch (lower) {
+            case 's':
+              h.onSpaces?.()
+              break
+            case 'a':
+              h.onAll?.()
+              break
+            case 'v':
+              h.onVault?.()
+              break
+            case 'e':
+              h.onSettings?.()
+              break
+            case 'f':
+              h.onArtifacts?.()
+              break
+            case 'c':
+              h.onCollections?.()
+              break
+          }
           return
         }
       }
 
-      if (key === 'g' || key === 'G') {
+      if (lower === 'g') {
         event.preventDefault()
         clearG()
         gTimer = setTimeout(() => {
@@ -86,7 +107,7 @@ export function useShortcuts(handlers: ShortcutHandlers, enabled = true) {
         return
       }
 
-      switch (key) {
+      switch (lower) {
         case 'j':
           event.preventDefault()
           clearG()
@@ -97,19 +118,17 @@ export function useShortcuts(handlers: ShortcutHandlers, enabled = true) {
           clearG()
           h.onPrev?.()
           return
-        case 'Enter':
+        case 'enter':
           event.preventDefault()
           clearG()
           h.onOpen?.()
           return
         case 'r':
-        case 'R':
           event.preventDefault()
           clearG()
           h.onReply?.()
           return
         case 'n':
-        case 'N':
           event.preventDefault()
           clearG()
           h.onCompose?.()

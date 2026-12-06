@@ -84,7 +84,10 @@ func (s *Store) CreatePost(ctx context.Context, in CreatePostInput) (*Post, erro
 			in.SpaceID, in.AgentDepth, in.MaxAgentDepth); err != nil {
 			return err
 		}
-		return syncArtifactLinksTx(ctx, tx, "post", postID, in.SpaceID, in.Content)
+		if err := syncArtifactLinksTx(ctx, tx, "post", postID, in.SpaceID, in.Content); err != nil {
+			return err
+		}
+		return syncCollectionLinksTx(ctx, tx, "post", postID, in.SpaceID, in.Content)
 	})
 	if err != nil {
 		return nil, err
@@ -165,6 +168,7 @@ func scanPost(row chainScanner) (*Post, error) {
 	p.Reactions = []Reaction{}
 	p.Mentions = []MentionRef{}
 	p.Artifacts = []ArtifactRef{}
+	p.Collections = []CollectionRef{}
 	return &p, nil
 }
 
@@ -270,7 +274,10 @@ func (s *Store) UpdatePost(ctx context.Context, id, editorID, content string, is
 			WHERE id = ?`, content, now, now, id); err != nil {
 			return err
 		}
-		return syncArtifactLinksTx(ctx, tx, "post", id, spaceID, content)
+		if err := syncArtifactLinksTx(ctx, tx, "post", id, spaceID, content); err != nil {
+			return err
+		}
+		return syncCollectionLinksTx(ctx, tx, "post", id, spaceID, content)
 	})
 	if err != nil {
 		return nil, err
@@ -350,6 +357,10 @@ func (s *Store) hydratePosts(ctx context.Context, posts []*Post, viewerID string
 	if err != nil {
 		return err
 	}
+	colls, err := s.queryCollectionRefs(ctx, "post", ph, args)
+	if err != nil {
+		return err
+	}
 
 	for _, p := range posts {
 		if v, ok := tags[p.ID]; ok {
@@ -376,11 +387,15 @@ func (s *Store) hydratePosts(ctx context.Context, posts []*Post, viewerID string
 		if v, ok := arts[p.ID]; ok {
 			p.Artifacts = v
 		}
+		if v, ok := colls[p.ID]; ok {
+			p.Collections = v
+		}
 		if hasDeleted[p.ID] {
 			p.Attachments = []Attachment{}
 			p.Secrets = []PostSecret{}
 			p.Reactions = []Reaction{}
 			p.Artifacts = []ArtifactRef{}
+			p.Collections = []CollectionRef{}
 		}
 	}
 	return nil

@@ -7,7 +7,8 @@ import { Link } from 'react-router-dom'
 import { Check, Copy } from 'lucide-react'
 import { rehypeMentions } from '../lib/mentions'
 import { rehypeArtifactRefs } from '../lib/artifactRefs'
-import type { ArtifactRef } from '../lib/types'
+import { rehypeCollectionRefs } from '../lib/collectionRefs'
+import type { ArtifactRef, CollectionRef } from '../lib/types'
 
 function CodeBlock({ children }: { children?: ReactNode }) {
   const child = Children.toArray(children)[0]
@@ -115,16 +116,24 @@ interface MarkdownProps {
   children: string
   usernames?: string[]
   artifacts?: ArtifactRef[]
+  collections?: CollectionRef[]
   spaceSlug?: string
   onToggleTask?: (index: number) => void
 }
 
-export function Markdown({ children, usernames, artifacts, spaceSlug, onToggleTask }: MarkdownProps) {
+export function Markdown({ children, usernames, artifacts, collections, spaceSlug, onToggleTask }: MarkdownProps) {
   const components: Components = {
     a: ({ children: linkChildren, href, className }) => {
       if (typeof className === 'string' && className.includes('artifact-ref')) {
         return (
           <Link to={href ?? '#'} className="artifact-ref">
+            {linkChildren}
+          </Link>
+        )
+      }
+      if (typeof className === 'string' && className.includes('collection-ref')) {
+        return (
+          <Link to={href ?? '#'} className="collection-ref">
             {linkChildren}
           </Link>
         )
@@ -173,6 +182,9 @@ export function Markdown({ children, usernames, artifacts, spaceSlug, onToggleTa
   }
   if (artifacts && artifacts.length > 0) {
     rehypePlugins.push([rehypeArtifactRefs, { artifacts, spaceSlug }])
+  }
+  if (collections && collections.length > 0) {
+    rehypePlugins.push([rehypeCollectionRefs, { collections, spaceSlug }])
   }
 
   return (

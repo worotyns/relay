@@ -120,21 +120,28 @@ function AppShell() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const location = useLocation()
+  const targetSpace = () => {
+    const match = location.pathname.match(/^\/s\/([^/]+)/)
+    const current = match ? spaces.find((s) => s.slug === match[1]) : undefined
+    return current ?? spaces.find((s) => s.slug === getLastSpace()) ?? spaces[0]
+  }
+  const openSpacePath = (suffix: string) => () => {
+    const target = targetSpace()
+    if (!target) {
+      toast('Create or join a Space first.')
+      return
+    }
+    navigate(`/s/${target.slug}/${suffix}`)
+  }
   const { pendingG } = useShortcuts({
     onPalette: () => openPalette('root'),
     onHelp: openHelp,
     onSpaces: () => openPalette('spaces'),
     onAll: () => navigate('/all'),
-    onVault: () => {
-      const match = location.pathname.match(/^\/s\/([^/]+)/)
-      const current = match ? spaces.find((s) => s.slug === match[1]) : undefined
-      const target = current ?? spaces.find((s) => s.slug === getLastSpace()) ?? spaces[0]
-      if (!target) {
-        toast('Create or join a Space first.')
-        return
-      }
-      navigate(`/s/${target.slug}/vault`)
-    },
+    onVault: openSpacePath('vault'),
+    onSettings: () => navigate('/settings'),
+    onArtifacts: openSpacePath('artifacts'),
+    onCollections: openSpacePath('collections'),
     onNext: () => window.dispatchEvent(new CustomEvent('relay:next')),
     onPrev: () => window.dispatchEvent(new CustomEvent('relay:prev')),
     onOpen: () => window.dispatchEvent(new CustomEvent('relay:open')),

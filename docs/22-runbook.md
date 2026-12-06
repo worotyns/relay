@@ -191,6 +191,15 @@ The server is streamable HTTP JSON-RPC (`initialize`, `tools/list`, `tools/call`
 The agent calls `relay.collections.query` with `count`/`sum` and filter. Inspect the
 collection table in UI for the same data.
 
+Reference a collection from a post or prompt with `%`:
+
+```text
+@research-agent podsumuj %contacts i powiedz, ile wydaliśmy w 2026
+```
+
+The agent receives the schema and item count, not the rows, and calls
+`relay.collections.query` for data. `%` autocompletes in the composer.
+
 An agent can also create or evolve the schema itself:
 
 ```text

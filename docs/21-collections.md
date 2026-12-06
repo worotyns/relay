@@ -125,6 +125,24 @@ allowed; the response is `{ "items": [...], "aggregates": {...}, "total": n }`.
 Limits: max 200 items, max 5000 scanned (return a clear `too_many` error; add indexes or
 filters instead).
 
+## References
+
+Posts, comments and agent prompts can reference a collection with `%`:
+
+```
+%contacts            collection in the current Space
+%research/leads      collection in another readable Space
+```
+
+References are resolved when the item is written; unknown tokens stay literal.
+A resolved reference renders as a compact chip and is stored in `collection_links`
+so the stream can hydrate it later and agents receive the **schema + item count**
+(never the rows). Agents still use `relay.collections.query` to read items, so one
+reference does not dump a whole dataset into the prompt.
+
+The composer autocompletes `%` against the current Space. `%20`-style URL escapes
+and percentages do not match because a reference must start with a letter.
+
 ## Permissions
 
 | Action | Who |

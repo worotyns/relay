@@ -440,6 +440,7 @@ export function PostRow({
             <Markdown
               usernames={post.mentions?.map((m) => m.username)}
               artifacts={post.artifacts}
+              collections={post.collections}
               spaceSlug={post.space.slug}
               onToggleTask={canModify ? (index) => void toggleTask(index) : undefined}
             >

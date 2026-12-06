@@ -99,6 +99,7 @@ export function CommentItem({ comment, postId, parent, depth = 0, spaceSlug, onR
           <Markdown
             usernames={comment.mentions?.map((m) => m.username)}
             artifacts={comment.artifacts}
+            collections={comment.collections}
             spaceSlug={spaceSlug}
           >
             {comment.content}

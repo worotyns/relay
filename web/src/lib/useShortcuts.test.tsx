@@ -9,6 +9,9 @@ function setup() {
     onSpaces: vi.fn(),
     onAll: vi.fn(),
     onVault: vi.fn(),
+    onSettings: vi.fn(),
+    onArtifacts: vi.fn(),
+    onCollections: vi.fn(),
     onNext: vi.fn(),
     onPrev: vi.fn(),
     onOpen: vi.fn(),
@@ -101,5 +104,28 @@ describe('keyboard shortcut state machine', () => {
     fireEvent.keyDown(window, { key: 'g', metaKey: true })
     fireEvent.keyDown(window, { key: 'a' })
     expect(handlers.onAll).not.toHaveBeenCalled()
+  })
+})
+
+describe('navigation shortcuts', () => {
+  it('accepts uppercase j/k', () => {
+    const { handlers } = setup()
+    fireEvent.keyDown(window, { key: 'J' })
+    fireEvent.keyDown(window, { key: 'K' })
+    expect(handlers.onNext).toHaveBeenCalledTimes(1)
+    expect(handlers.onPrev).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens settings, artifacts and collections with g sequences', () => {
+    const { handlers } = setup()
+    fireEvent.keyDown(window, { key: 'G' })
+    fireEvent.keyDown(window, { key: 'E' })
+    fireEvent.keyDown(window, { key: 'g' })
+    fireEvent.keyDown(window, { key: 'f' })
+    fireEvent.keyDown(window, { key: 'g' })
+    fireEvent.keyDown(window, { key: 'c' })
+    expect(handlers.onSettings).toHaveBeenCalledTimes(1)
+    expect(handlers.onArtifacts).toHaveBeenCalledTimes(1)
+    expect(handlers.onCollections).toHaveBeenCalledTimes(1)
   })
 })

@@ -140,6 +140,7 @@ export interface Post {
   comment_count: number
   mentions: MentionRef[]
   artifacts: ArtifactRef[]
+  collections?: CollectionRef[]
   agent_run?: AgentRunRef | null
   email_card?: EmailCard | null
   reply_to_post_id?: string
@@ -156,6 +157,14 @@ export interface Post {
   _error?: string
 }
 
+export interface CollectionRef {
+  id: string
+  slug: string
+  name: string
+  space_slug: string
+  item_count: number
+}
+
 export interface Comment {
   id: string
   post_id: string
@@ -167,6 +176,7 @@ export interface Comment {
   reactions: Reaction[]
   mentions: MentionRef[]
   artifacts: ArtifactRef[]
+  collections?: CollectionRef[]
   replies?: Comment[]
   email_card?: EmailCard | null
   created_at: string

@@ -97,7 +97,10 @@ func (s *Store) CreateComment(ctx context.Context, in CreateCommentInput) (*Comm
 			spaceID, in.AgentDepth, in.MaxAgentDepth); err != nil {
 			return err
 		}
-		return syncArtifactLinksTx(ctx, tx, "comment", commentID, spaceID, in.Content)
+		if err := syncArtifactLinksTx(ctx, tx, "comment", commentID, spaceID, in.Content); err != nil {
+			return err
+		}
+		return syncCollectionLinksTx(ctx, tx, "comment", commentID, spaceID, in.Content)
 	})
 	if err != nil {
 		return nil, err
@@ -147,6 +150,7 @@ func scanComment(row chainScanner) (*Comment, error) {
 	c.Reactions = []Reaction{}
 	c.Mentions = []MentionRef{}
 	c.Artifacts = []ArtifactRef{}
+	c.Collections = []CollectionRef{}
 	return &c, nil
 }
 
@@ -250,7 +254,10 @@ func (s *Store) UpdateComment(ctx context.Context, id, editorID, content string,
 			WHERE id = ?`, content, now, now, id); err != nil {
 			return err
 		}
-		return syncArtifactLinksTx(ctx, tx, "comment", id, spaceID, content)
+		if err := syncArtifactLinksTx(ctx, tx, "comment", id, spaceID, content); err != nil {
+			return err
+		}
+		return syncCollectionLinksTx(ctx, tx, "comment", id, spaceID, content)
 	})
 	if err != nil {
 		return nil, err
@@ -316,6 +323,10 @@ func (s *Store) hydrateComments(ctx context.Context, comments []*Comment, viewer
 	if err != nil {
 		return err
 	}
+	colls, err := s.queryCollectionRefs(ctx, "comment", ph, args)
+	if err != nil {
+		return err
+	}
 	for _, c := range comments {
 		if v, ok := atts[c.ID]; ok {
 			c.Attachments = v
@@ -332,10 +343,14 @@ func (s *Store) hydrateComments(ctx context.Context, comments []*Comment, viewer
 		if v, ok := arts[c.ID]; ok {
 			c.Artifacts = v
 		}
+		if v, ok := colls[c.ID]; ok {
+			c.Collections = v
+		}
 		if deleted[c.ID] {
 			c.Attachments = []Attachment{}
 			c.Reactions = []Reaction{}
 			c.Artifacts = []ArtifactRef{}
+			c.Collections = []CollectionRef{}
 		}
 	}
 	return nil

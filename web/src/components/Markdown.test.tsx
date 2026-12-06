@@ -56,6 +56,23 @@ describe('artifact references', () => {
     )
     expect(container.querySelector('.artifact-ref')).toBeNull()
   })
+
+  it('renders resolved collection references as chips', () => {
+    const collections = [
+      { id: 'c1', slug: 'contacts', name: 'Contacts', space_slug: 'general', item_count: 12 },
+    ]
+    render(
+      <MemoryRouter>
+        <Markdown collections={collections} spaceSlug="general">
+          {'Summarise %contacts but leave %missing literal.'}
+        </Markdown>
+      </MemoryRouter>,
+    )
+    const link = screen.getByRole('link', { name: /Contacts/ })
+    expect(link).toHaveAttribute('href', '/s/general/collections/contacts')
+    expect(link).toHaveClass('collection-ref')
+    expect(screen.getByText(/%missing/)).toBeTruthy()
+  })
 })
 
 describe('Markdown extras', () => {
