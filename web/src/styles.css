@@ -1281,6 +1281,7 @@ hr {
 }
 
 .comment-replies {
+  position: relative;
   list-style: none;
   margin: 8px 0 0 0;
   padding: 0 0 0 18px;
@@ -1314,6 +1315,18 @@ hr {
   gap: 2px;
   margin: 4px 0 0 30px;
   flex-wrap: wrap;
+}
+
+.comment-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0 30px;
+  flex-wrap: wrap;
+}
+
+.comment-foot-reactions {
+  margin: 0;
 }
 
 .comment-reaction-bar {
@@ -1989,9 +2002,21 @@ hr {
   content: "";
   position: absolute;
   top: 0;
-  left: -18px;
+  left: -10px;
   right: 0;
   border-top: 1px solid var(--border);
+  pointer-events: none;
+}
+
+/* Let the reply rail fade into the next row instead of stopping mid-air. */
+.comment-replies::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 100%;
+  width: 1px;
+  height: 14px;
+  background: linear-gradient(var(--border), transparent);
   pointer-events: none;
 }
 

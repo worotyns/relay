@@ -122,13 +122,25 @@ export function CommentItem({ comment, postId, parent, depth = 0, spaceSlug, onR
         </div>
       )}
       {!deleted && (
-        <Reactions
-          reactions={comment.reactions}
-          postId={postId}
-          commentId={comment.id}
-          spaceSlug={spaceSlug}
-          className="reaction-bar comment-reaction-bar"
-        />
+        <div className="comment-foot">
+          <Reactions
+            reactions={comment.reactions}
+            postId={postId}
+            commentId={comment.id}
+            spaceSlug={spaceSlug}
+            className="reaction-bar comment-foot-reactions"
+          />
+          <button
+            type="button"
+            className="action-btn"
+            onClick={() => onReply(comment)}
+            aria-label={`Reply to @${comment.author.username}`}
+            title={`Reply to @${comment.author.username}`}
+          >
+            <Reply size={12} />
+            <span>reply</span>
+          </button>
+        </div>
       )}
       {error && <div className="ml-[30px] text-[10px] text-red">{error}</div>}
       {comment.replies && comment.replies.length > 0 && depth === 0 && (
