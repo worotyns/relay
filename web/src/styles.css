@@ -1275,17 +1275,15 @@ hr {
 }
 
 .comment {
-  border-top: 1px solid var(--border);
-  padding: 10px 8px;
+  padding: 11px 8px;
   margin: 0 -8px;
 }
 
 .comment-replies {
-  position: relative;
   list-style: none;
-  margin: 8px 0 0 0;
+  margin: 5px 0 0 0;
   padding: 0 0 0 18px;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
 }
 
 .comment-head {
@@ -1991,33 +1989,11 @@ hr {
   padding: 5px 0;
 }
 
-/* Nested replies sit behind an 18px rail. Their separators must start at the
-   rail, not 18px to the right of it, or the thread reads as broken boxes. */
+/* Threads are separated by whitespace and a single left rail, never by
+   horizontal rules that fight with the indentation. */
 .comment-replies > .comment {
-  position: relative;
-  border-top: 0;
-}
-
-.comment-replies > .comment::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: -10px;
-  right: 0;
-  border-top: 1px solid var(--border);
-  pointer-events: none;
-}
-
-/* Let the reply rail fade into the next row instead of stopping mid-air. */
-.comment-replies::after {
-  content: "";
-  position: absolute;
-  left: -1px;
-  top: 100%;
-  width: 1px;
-  height: 14px;
-  background: linear-gradient(var(--border), transparent);
-  pointer-events: none;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
 
 .inline-thread .comment-body {
