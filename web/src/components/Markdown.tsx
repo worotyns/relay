@@ -71,7 +71,7 @@ function Mermaid({ code }: { code: string }) {
         startOnLoad: false,
         securityLevel: 'strict',
         theme: light ? 'default' : 'dark',
-        fontFamily: 'JetBrains Mono, monospace',
+        fontFamily: 'Monaspace Argon, monospace',
         flowchart: { useMaxWidth: true, htmlLabels: true },
         sequence: { useMaxWidth: true },
         gantt: { useMaxWidth: true },

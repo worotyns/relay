@@ -293,7 +293,12 @@ export function CommandPalette({
               </Command.Group>
 
               <Command.Group heading="Spaces">
-                {spaceItems.map((space) => (
+                <Command.Item value="all activity every space" onSelect={() => run(() => navigate('/all'))}>
+                <span className="text-green">●</span>
+                <span>All Activity</span>
+                <Shortcut keys="G A" />
+              </Command.Item>
+              {spaceItems.map((space) => (
                   <Command.Item
                     key={space.id}
                     value={`space ${space.slug} ${space.name}`}

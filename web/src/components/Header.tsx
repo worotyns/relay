@@ -38,15 +38,6 @@ export function Header() {
           <ChevronDown size={11} aria-hidden="true" />
         </button>
 
-        <Link
-          to="/all"
-          className="header-link header-desktop-only"
-          aria-current={isAll ? 'page' : undefined}
-        >
-          <span className={cn('text-[7px]', isAll ? 'text-green' : 'text-faint')}>●</span>
-          all activity
-        </Link>
-
         <div className="flex-1" />
 
         <button

@@ -15,8 +15,8 @@
   --color-yellow: #f1fa8c;
   --color-border: #44475a;
 
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --font-sans: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-mono: "Monaspace Argon", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: "Monaspace Argon", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   --radius-control: 4px;
   --radius-container: 6px;

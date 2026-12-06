@@ -1,6 +1,6 @@
-import '@fontsource/jetbrains-mono/400.css'
-import '@fontsource/jetbrains-mono/500.css'
-import '@fontsource/jetbrains-mono/700.css'
+import '@fontsource/monaspace-argon/400.css'
+import '@fontsource/monaspace-argon/500.css'
+import '@fontsource/monaspace-argon/700.css'
 import './styles.css'
 
 import { StrictMode } from 'react'
