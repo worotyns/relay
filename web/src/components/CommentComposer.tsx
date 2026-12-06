@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useUI } from '../app/UIContext'
 import { Database, FileText, Mail, Send, X } from 'lucide-react'
 import { api, collectionsApi, errorMessage } from '../lib/api'
 import { artifactReference, detectArtifactToken, filterArtifacts } from '../lib/artifactAutocomplete'
@@ -26,6 +27,8 @@ interface CommentComposerProps {
   focusSignal?: number
   /** Align with full-bleed post rows on the thread page. */
   bleed?: boolean
+  /** Inline "reply with agent": the text is a prompt, not a public comment. */
+  agentMode?: boolean
 }
 
 type SuggestionKind = 'mention' | 'artifact' | 'collection' | 'command'
@@ -82,8 +85,10 @@ export function CommentComposer({
   autoFocus,
   focusSignal,
   bleed,
+  agentMode,
 }: CommentComposerProps) {
   const queryClient = useQueryClient()
+  const { toast } = useUI()
   const [content, setContent] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -191,6 +196,7 @@ export function CommentComposer({
   // Replying to someone should trigger them even when the typing box starts
   // without an @. A visible mention also matches the "replying to" label.
   useEffect(() => {
+    if (agentMode) return
     const username = target?.author.username ?? mentionAuthor
     if (!username || prefilled.current === username) return
     prefilled.current = username
@@ -218,8 +224,44 @@ export function CommentComposer({
     const text = content.trim()
     if (!text || busy) return
     if (content.length > MAX_COMMENT) return
-    setBusy(true)
     setError(null)
+    if (agentMode) {
+      const match = /(?:^|\s)@([a-zA-Z0-9_-]+)/.exec(text)
+      const username = match?.[1]?.toLowerCase()
+      const selected = (agentsQuery.data?.items ?? []).find(
+        (item) => item.enabled && item.agent.username === username,
+      )
+      if (!selected) {
+        setError('Mention an enabled agent, for example @writer.')
+        return
+      }
+      if (!target) {
+        setError('Reply target is missing.')
+        return
+      }
+      setBusy(true)
+      try {
+        await api.post(`/agents/${selected.agent.id}/invoke`, {
+          space_slug: spaceSlug,
+          post_id: postId,
+          comment_id: target.id,
+          prompt: text,
+        })
+        setContent('')
+        setSuggestion(null)
+        onClearTarget()
+        await queryClient.invalidateQueries({ queryKey: ['thread', postId] })
+        await queryClient.invalidateQueries({ queryKey: ['posts'] })
+        onPosted?.()
+        toast('Agent reply queued. It will prepare a draft for approval.', 'success')
+      } catch (err) {
+        setError(errorMessage(err))
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
+    setBusy(true)
     try {
       await api.post(`/posts/${postId}/comments`, {
         content: text,
@@ -316,7 +358,7 @@ export function CommentComposer({
 
   return (
     <div className={cn('composer mt-3', bleed && 'composer-bleed')}>
-      {target && (
+      {target && !agentMode && (
         <div className="reply-target">
           <span>
             replying to <span className="text-pink">@{target.author.username}</span>
@@ -371,7 +413,13 @@ export function CommentComposer({
           }
         }}
         onBlur={() => setSuggestion(null)}
-        placeholder={target ? `Reply to @${target.author.username}…` : 'Reply to this thread…'}
+        placeholder={
+          agentMode
+            ? 'Mention @agent and describe the email reply you want…'
+            : target
+              ? `Reply to @${target.author.username}…`
+              : 'Reply to this thread…'
+        }
         aria-describedby={`thread-hint-${postId}`}
       />
       {suggestion && optionCount > 0 && (
@@ -474,7 +522,7 @@ export function CommentComposer({
       {error && <div className="mt-1 text-[10.5px] text-red">{error}</div>}
       <div className="composer-bar">
         <span className="composer-hint" id={`thread-hint-${postId}`}>
-          @ · $ · % · / · ⌘↵ reply
+          {agentMode ? '@ agent · ⌘↵ ask agent' : '@ · $ · % · / · ⌘↵ reply'}
         </span>
         <span className="spacer" />
         {content.length > MAX_COMMENT - 1000 && (
@@ -489,7 +537,7 @@ export function CommentComposer({
           disabled={busy || !content.trim() || content.length > MAX_COMMENT}
         >
           <Send size={12} />
-          {busy ? 'replying…' : 'reply'}
+          {busy ? 'working…' : agentMode ? 'ask agent' : 'reply'}
         </button>
       </div>
       <MailComposerDialog

@@ -11,7 +11,7 @@ import { Markdown } from './Markdown'
 import { Reactions } from './Reactions'
 import { RelativeTime } from './RelativeTime'
 import { Popover } from './Popover'
-import { ReplyWithAgentDialog } from './ReplyWithAgentDialog'
+import { CommentComposer } from './CommentComposer'
 
 interface CommentItemProps {
   comment: Comment
@@ -120,12 +120,6 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: 
                   <Reply size={13} />
                   Reply to @{comment.author.username}
                 </button>
-                {spaceSlug && (
-                  <button type="button" role="menuitem" className="menu-item" onClick={() => setAgentOpen(true)}>
-                    <Sparkles size={13} className="text-purple" />
-                    Reply with agent…
-                  </button>
-                )}
                 {canEdit && (
                   <button
                     type="button"
@@ -230,7 +224,29 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: 
             <Reply size={12} />
             <span>reply</span>
           </button>
+          {isGuest && spaceSlug && (
+            <button
+              type="button"
+              className="action-btn"
+              onClick={() => setAgentOpen((value) => !value)}
+              aria-label="Draft a reply with an agent"
+              title="Ask an agent to prepare an email draft"
+            >
+              <Sparkles size={12} />
+              <span>agent reply</span>
+            </button>
+          )}
         </div>
+      )}
+      {agentOpen && spaceSlug && (
+        <CommentComposer
+          postId={postId}
+          spaceSlug={spaceSlug}
+          target={comment}
+          agentMode
+          onClearTarget={() => setAgentOpen(false)}
+          onPosted={() => setAgentOpen(false)}
+        />
       )}
       {error && <div className="ml-[30px] text-[10px] text-red">{error}</div>}
       {comment.replies && comment.replies.length > 0 && (
@@ -246,15 +262,6 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: 
             />
           ))}
         </ul>
-      )}
-      {spaceSlug && (
-        <ReplyWithAgentDialog
-          open={agentOpen}
-          spaceSlug={spaceSlug}
-          postId={postId}
-          commentId={comment.id}
-          onClose={() => setAgentOpen(false)}
-        />
       )}
       {confirmDelete && (
         <ConfirmDialog
