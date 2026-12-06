@@ -24,6 +24,12 @@ const SettingsPage = lazy(() =>
 const ThreadPage = lazy(() =>
   import('../pages/ThreadPage').then((module) => ({ default: module.ThreadPage })),
 )
+const ArtifactsPage = lazy(() =>
+  import('../pages/ArtifactsPage').then((module) => ({ default: module.ArtifactsPage })),
+)
+const ArtifactEditorPage = lazy(() =>
+  import('../pages/ArtifactEditorPage').then((module) => ({ default: module.ArtifactEditorPage })),
+)
 
 export function App() {
   return (
@@ -50,6 +56,22 @@ export function App() {
                 element={
                   <Suspense fallback={<div className="empty-state">loading vault…</div>}>
                     <VaultPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/s/:slug/artifacts"
+                element={
+                  <Suspense fallback={<div className="empty-state">loading artifacts…</div>}>
+                    <ArtifactsPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/s/:slug/artifacts/:artifactSlug"
+                element={
+                  <Suspense fallback={<div className="empty-state">loading artifact…</div>}>
+                    <ArtifactEditorPage />
                   </Suspense>
                 }
               />

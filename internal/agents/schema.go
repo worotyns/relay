@@ -82,6 +82,8 @@ const (
 	ToolMentionsList  = "relay.mentions.list"
 	ToolAgentsList    = "relay.agents.list"
 	ToolAgentsInvoke  = "relay.agents.invoke"
+	ToolArtifactsList = "relay.artifacts.list"
+	ToolArtifactsGet  = "relay.artifacts.get"
 )
 
 func okResult(data any) Result { return Result{OK: true, Data: data} }
@@ -553,5 +555,23 @@ var catalog = []Tool{
 			"prompt":     stringSchema("Instruction for the agent.", 1, 8000),
 			"post_id":    stringSchema("Optional post id to attach the run to.", 1, 64),
 		}, "agent", "prompt"),
+	},
+	{
+		Name:        ToolArtifactsList,
+		Description: "List Markdown artifacts in a Space. Content is not included; use relay.artifacts.get to read one.",
+		Parameters: objSchema(map[string]any{
+			"space_slug": stringSchema("Space slug. Omit for the current Space (agents).", 2, 40),
+			"query":      stringSchema("Optional title/description/slug filter.", 1, 120),
+			"limit":      intSchema("Maximum artifacts to return (default 50).", 1, 100),
+		}),
+	},
+	{
+		Name:        ToolArtifactsGet,
+		Description: "Read one Markdown artifact by id, or by space_slug (or current Space for agents) and slug.",
+		Parameters: objSchema(map[string]any{
+			"id":         stringSchema("Artifact id. Takes precedence over slug.", 1, 64),
+			"space_slug": stringSchema("Space slug. Omit for the current Space (agents).", 2, 40),
+			"slug":       stringSchema("Artifact slug (.md is optional).", 1, 80),
+		}),
 	},
 }

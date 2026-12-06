@@ -434,6 +434,8 @@ export function PostRow({
           <div className="post-body">
             <Markdown
               usernames={post.mentions?.map((m) => m.username)}
+              artifacts={post.artifacts}
+              spaceSlug={post.space.slug}
               onToggleTask={canModify ? (index) => void toggleTask(index) : undefined}
             >
               {post.content}

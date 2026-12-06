@@ -74,8 +74,58 @@ type Attachment struct {
 	PostID      *string         `json:"-"`
 	CommentID   *string         `json:"-"`
 	VaultNoteID *string         `json:"-"`
+	ArtifactID  *string         `json:"-"`
 	Metadata    json.RawMessage `json:"metadata,omitempty"`
 	CreatedAt   string          `json:"created_at"`
+}
+
+// ArtifactRef is the compact identity embedded in posts and comments.
+type ArtifactRef struct {
+	ID        string `json:"id"`
+	Slug      string `json:"slug"`
+	Title     string `json:"title"`
+	SpaceSlug string `json:"space_slug"`
+}
+
+// Artifact is a durable Markdown document. Content is populated by detail reads
+// and omitted from list responses.
+type Artifact struct {
+	ID              string       `json:"id"`
+	Space           SpaceRef     `json:"space"`
+	Slug            string       `json:"slug"`
+	Title           string       `json:"title"`
+	Description     string       `json:"description"`
+	CurrentRevision int          `json:"current_revision"`
+	ContentMD       string       `json:"content_md,omitempty"`
+	Attachments     []Attachment `json:"attachments"`
+	CreatedBy       Author       `json:"created_by"`
+	CreatedAt       string       `json:"created_at"`
+	UpdatedAt       string       `json:"updated_at"`
+	ArchivedAt      *string      `json:"archived_at,omitempty"`
+	DeletedAt       *string      `json:"deleted_at,omitempty"`
+}
+
+// ArtifactRevision is one append-only version of an artifact.
+type ArtifactRevision struct {
+	ID         string `json:"id"`
+	ArtifactID string `json:"artifact_id"`
+	Revision   int    `json:"revision"`
+	ContentMD  string `json:"content_md"`
+	CreatedBy  Author `json:"created_by"`
+	CreatedAt  string `json:"created_at"`
+}
+
+// Backlink is one post, comment or artifact that references an artifact.
+type Backlink struct {
+	SourceType string `json:"source_type"`
+	SourceID   string `json:"source_id"`
+	Title      string `json:"title"`
+	Slug       string `json:"slug,omitempty"`
+	Snippet    string `json:"snippet"`
+	SpaceSlug  string `json:"space_slug"`
+	PostID     string `json:"post_id,omitempty"`
+	Author     Author `json:"author"`
+	CreatedAt  string `json:"created_at"`
 }
 
 // Reaction is an aggregated emoji reaction.
@@ -115,6 +165,7 @@ type Post struct {
 	Reactions     []Reaction      `json:"reactions"`
 	CommentCount  int             `json:"comment_count"`
 	Mentions      []MentionRef    `json:"mentions"`
+	Artifacts     []ArtifactRef   `json:"artifacts"`
 	AgentRun      *AgentRunRef    `json:"agent_run,omitempty"`
 	ReplyToPostID *string         `json:"reply_to_post_id,omitempty"`
 	PinnedAt      *string         `json:"pinned_at,omitempty"`
@@ -129,18 +180,19 @@ type Post struct {
 
 // Comment belongs to a post, with at most one reply level.
 type Comment struct {
-	ID          string       `json:"id"`
-	PostID      string       `json:"post_id"`
-	ParentID    *string      `json:"parent_id"`
-	Author      Author       `json:"author"`
-	Content     string       `json:"content"`
-	Attachments []Attachment `json:"attachments"`
-	Reactions   []Reaction   `json:"reactions"`
-	Mentions    []MentionRef `json:"mentions"`
-	Replies     []Comment    `json:"replies,omitempty"`
-	CreatedAt   string       `json:"created_at"`
-	UpdatedAt   string       `json:"updated_at"`
-	DeletedAt   *string      `json:"deleted_at"`
+	ID          string        `json:"id"`
+	PostID      string        `json:"post_id"`
+	ParentID    *string       `json:"parent_id"`
+	Author      Author        `json:"author"`
+	Content     string        `json:"content"`
+	Attachments []Attachment  `json:"attachments"`
+	Reactions   []Reaction    `json:"reactions"`
+	Mentions    []MentionRef  `json:"mentions"`
+	Artifacts   []ArtifactRef `json:"artifacts"`
+	Replies     []Comment     `json:"replies,omitempty"`
+	CreatedAt   string        `json:"created_at"`
+	UpdatedAt   string        `json:"updated_at"`
+	DeletedAt   *string       `json:"deleted_at"`
 }
 
 // Thread is a post with its comments.

@@ -80,9 +80,11 @@ func (s *Store) CreatePost(ctx context.Context, in CreatePostInput) (*Post, erro
 		if err := attachMediaTx(ctx, tx, "post_id", postID, in.AuthorID, in.AttachmentIDs); err != nil {
 			return err
 		}
-		_, err = resolveMentionsTx(ctx, tx, in.Content, in.AuthorID, &postID, nil,
-			in.SpaceID, in.AgentDepth, in.MaxAgentDepth)
-		return err
+		if _, err := resolveMentionsTx(ctx, tx, in.Content, in.AuthorID, &postID, nil,
+			in.SpaceID, in.AgentDepth, in.MaxAgentDepth); err != nil {
+			return err
+		}
+		return syncArtifactLinksTx(ctx, tx, "post", postID, in.SpaceID, in.Content)
 	})
 	if err != nil {
 		return nil, err
@@ -162,6 +164,7 @@ func scanPost(row chainScanner) (*Post, error) {
 	p.Secrets = []PostSecret{}
 	p.Reactions = []Reaction{}
 	p.Mentions = []MentionRef{}
+	p.Artifacts = []ArtifactRef{}
 	return &p, nil
 }
 
@@ -245,25 +248,31 @@ func (s *Store) UpdatePost(ctx context.Context, id, editorID, content string, is
 	if len(content) > 20000 {
 		return nil, invalid("content exceeds 20000 characters")
 	}
-	var authorID string
-	var deleted sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT author_id,deleted_at FROM posts WHERE id = ?`, id).
-		Scan(&authorID, &deleted)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	err := s.Tx(ctx, func(tx *sql.Tx) error {
+		var authorID, spaceID string
+		var deleted sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT author_id,space_id,deleted_at FROM posts WHERE id = ?`, id).
+			Scan(&authorID, &spaceID, &deleted)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if deleted.Valid {
+			return ErrNotFound
+		}
+		if authorID != editorID && !isAdmin {
+			return ErrForbidden
+		}
+		now := Now()
+		if _, err := tx.ExecContext(ctx, `UPDATE posts SET content = ?, updated_at = ?, edited_at = ?
+			WHERE id = ?`, content, now, now, id); err != nil {
+			return err
+		}
+		return syncArtifactLinksTx(ctx, tx, "post", id, spaceID, content)
+	})
 	if err != nil {
-		return nil, err
-	}
-	if deleted.Valid {
-		return nil, ErrNotFound
-	}
-	if authorID != editorID && !isAdmin {
-		return nil, ErrForbidden
-	}
-	now := Now()
-	if _, err := s.db.ExecContext(ctx, `UPDATE posts SET content = ?, updated_at = ?, edited_at = ?
-		WHERE id = ?`, content, now, now, id); err != nil {
 		return nil, err
 	}
 	return s.GetPost(ctx, id, editorID)
@@ -333,6 +342,10 @@ func (s *Store) hydratePosts(ctx context.Context, posts []*Post, viewerID string
 	if err != nil {
 		return err
 	}
+	arts, err := s.queryArtifactRefs(ctx, "post", ph, args)
+	if err != nil {
+		return err
+	}
 
 	for _, p := range posts {
 		if v, ok := tags[p.ID]; ok {
@@ -353,10 +366,14 @@ func (s *Store) hydratePosts(ctx context.Context, posts []*Post, viewerID string
 		if v, ok := runs[p.ID]; ok {
 			p.AgentRun = v
 		}
+		if v, ok := arts[p.ID]; ok {
+			p.Artifacts = v
+		}
 		if hasDeleted[p.ID] {
 			p.Attachments = []Attachment{}
 			p.Secrets = []PostSecret{}
 			p.Reactions = []Reaction{}
+			p.Artifacts = []ArtifactRef{}
 		}
 	}
 	return nil
@@ -507,7 +524,7 @@ func attachMediaTx(ctx context.Context, tx *sql.Tx, column, ownerID, uploaderID 
 	for _, aid := range ids {
 		res, err := tx.ExecContext(ctx, `UPDATE attachments SET `+column+` = ?
 			WHERE id = ? AND uploaded_by = ? AND post_id IS NULL AND comment_id IS NULL
-			AND vault_note_id IS NULL`, ownerID, aid, uploaderID)
+			AND vault_note_id IS NULL AND artifact_id IS NULL`, ownerID, aid, uploaderID)
 		if err != nil {
 			return err
 		}

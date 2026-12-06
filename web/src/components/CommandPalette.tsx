@@ -3,6 +3,7 @@ import { Command } from 'cmdk'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   CornerDownLeft,
+  FileText,
   Hash,
   Keyboard,
   LogOut,
@@ -198,6 +199,20 @@ export function CommandPalette({
                   <span>Vault</span>
                   <span className="text-faint text-[10px]">{targetSpace ? `#${targetSpace.slug}` : ''}</span>
                   <Shortcut keys="G V" />
+                </Command.Item>
+                <Command.Item
+                  value="artifacts markdown documents"
+                  onSelect={() => {
+                    if (!targetSpace) {
+                      onToast('Create or join a Space first.')
+                      return
+                    }
+                    run(() => navigate(`/s/${targetSpace.slug}/artifacts`))
+                  }}
+                >
+                  <FileText size={13} className="text-cyan" />
+                  <span>Artifacts</span>
+                  <span className="text-faint text-[10px]">{targetSpace ? `#${targetSpace.slug}` : ''}</span>
                 </Command.Item>
                 {isAdmin && currentSpace && (
                   <Command.Item value="manage members space admin" onSelect={() => run(() => onMembers(currentSpace.slug))}>

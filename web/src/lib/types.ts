@@ -72,6 +72,50 @@ export interface MentionRef {
   username: string
 }
 
+export interface ArtifactRef {
+  id: string
+  slug: string
+  title: string
+  space_slug: string
+}
+
+export interface Artifact {
+  id: string
+  space: SpaceRef
+  slug: string
+  title: string
+  description: string
+  current_revision: number
+  content_md?: string
+  attachments: Attachment[]
+  created_by: Author
+  created_at: string
+  updated_at: string
+  archived_at?: string | null
+  deleted_at?: string | null
+}
+
+export interface ArtifactRevision {
+  id: string
+  artifact_id: string
+  revision: number
+  content_md: string
+  created_by: Author
+  created_at: string
+}
+
+export interface ArtifactBacklink {
+  source_type: 'post' | 'comment' | 'artifact'
+  source_id: string
+  title: string
+  slug?: string
+  snippet: string
+  space_slug: string
+  post_id?: string
+  author: Author
+  created_at: string
+}
+
 export interface AgentRunRef {
   id: string
   status: AgentRunStatus
@@ -95,6 +139,7 @@ export interface Post {
   reactions: Reaction[]
   comment_count: number
   mentions: MentionRef[]
+  artifacts: ArtifactRef[]
   agent_run?: AgentRunRef | null
   reply_to_post_id?: string
   created_at: string
@@ -120,6 +165,7 @@ export interface Comment {
   secrets?: PostSecret[]
   reactions: Reaction[]
   mentions: MentionRef[]
+  artifacts: ArtifactRef[]
   replies?: Comment[]
   created_at: string
   updated_at: string

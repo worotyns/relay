@@ -2,8 +2,12 @@ import { Children, isValidElement, useEffect, useState, type ReactNode } from 'r
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { Components } from 'react-markdown'
+import type { PluggableList } from 'unified'
+import { Link } from 'react-router-dom'
 import { Check, Copy } from 'lucide-react'
 import { rehypeMentions } from '../lib/mentions'
+import { rehypeArtifactRefs } from '../lib/artifactRefs'
+import type { ArtifactRef } from '../lib/types'
 
 function CodeBlock({ children }: { children?: ReactNode }) {
   const child = Children.toArray(children)[0]
@@ -110,16 +114,27 @@ function Mermaid({ code }: { code: string }) {
 interface MarkdownProps {
   children: string
   usernames?: string[]
+  artifacts?: ArtifactRef[]
+  spaceSlug?: string
   onToggleTask?: (index: number) => void
 }
 
-export function Markdown({ children, usernames, onToggleTask }: MarkdownProps) {
+export function Markdown({ children, usernames, artifacts, spaceSlug, onToggleTask }: MarkdownProps) {
   const components: Components = {
-    a: ({ children: linkChildren, href }) => (
-      <a href={href} target="_blank" rel="noreferrer noopener">
-        {linkChildren}
-      </a>
-    ),
+    a: ({ children: linkChildren, href, className }) => {
+      if (typeof className === 'string' && className.includes('artifact-ref')) {
+        return (
+          <Link to={href ?? '#'} className="artifact-ref">
+            {linkChildren}
+          </Link>
+        )
+      }
+      return (
+        <a href={href} target="_blank" rel="noreferrer noopener">
+          {linkChildren}
+        </a>
+      )
+    },
     img: ({ src, alt }) =>
       typeof src === 'string' ? (
         <img src={src} alt={alt ?? ''} loading="lazy" style={{ maxWidth: '100%', borderRadius: 4 }} />
@@ -152,11 +167,19 @@ export function Markdown({ children, usernames, onToggleTask }: MarkdownProps) {
     },
   }
 
+  const rehypePlugins: PluggableList = []
+  if (usernames && usernames.length > 0) {
+    rehypePlugins.push([rehypeMentions, { usernames }])
+  }
+  if (artifacts && artifacts.length > 0) {
+    rehypePlugins.push([rehypeArtifactRefs, { artifacts, spaceSlug }])
+  }
+
   return (
     <div className="markdown">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={usernames && usernames.length > 0 ? [[rehypeMentions, { usernames }]] : []}
+        rehypePlugins={rehypePlugins}
         components={components}
         skipHtml
       >

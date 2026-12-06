@@ -77,9 +77,11 @@ func (s *Store) CreateComment(ctx context.Context, in CreateCommentInput) (*Comm
 		if err := attachMediaTx(ctx, tx, "comment_id", commentID, in.AuthorID, in.AttachmentIDs); err != nil {
 			return err
 		}
-		_, err = resolveMentionsTx(ctx, tx, in.Content, in.AuthorID, &in.PostID, &commentID,
-			spaceID, in.AgentDepth, in.MaxAgentDepth)
-		return err
+		if _, err := resolveMentionsTx(ctx, tx, in.Content, in.AuthorID, &in.PostID, &commentID,
+			spaceID, in.AgentDepth, in.MaxAgentDepth); err != nil {
+			return err
+		}
+		return syncArtifactLinksTx(ctx, tx, "comment", commentID, spaceID, in.Content)
 	})
 	if err != nil {
 		return nil, err
@@ -128,6 +130,7 @@ func scanComment(row chainScanner) (*Comment, error) {
 	c.Attachments = []Attachment{}
 	c.Reactions = []Reaction{}
 	c.Mentions = []MentionRef{}
+	c.Artifacts = []ArtifactRef{}
 	return &c, nil
 }
 
@@ -207,25 +210,33 @@ func (s *Store) UpdateComment(ctx context.Context, id, editorID, content string,
 	if content == "" {
 		return nil, invalid("content is required")
 	}
-	var authorID string
-	var deleted sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT author_id,deleted_at FROM comments WHERE id = ?`, id).
-		Scan(&authorID, &deleted)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	err := s.Tx(ctx, func(tx *sql.Tx) error {
+		var authorID string
+		var deleted sql.NullString
+		var spaceID string
+		err := tx.QueryRowContext(ctx, `SELECT c.author_id,c.deleted_at,p.space_id
+			FROM comments c JOIN posts p ON p.id = c.post_id WHERE c.id = ?`, id).
+			Scan(&authorID, &deleted, &spaceID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if deleted.Valid {
+			return ErrNotFound
+		}
+		if authorID != editorID && !isAdmin {
+			return ErrForbidden
+		}
+		now := Now()
+		if _, err := tx.ExecContext(ctx, `UPDATE comments SET content = ?, updated_at = ?, edited_at = ?
+			WHERE id = ?`, content, now, now, id); err != nil {
+			return err
+		}
+		return syncArtifactLinksTx(ctx, tx, "comment", id, spaceID, content)
+	})
 	if err != nil {
-		return nil, err
-	}
-	if deleted.Valid {
-		return nil, ErrNotFound
-	}
-	if authorID != editorID && !isAdmin {
-		return nil, ErrForbidden
-	}
-	now := Now()
-	if _, err := s.db.ExecContext(ctx, `UPDATE comments SET content = ?, updated_at = ?, edited_at = ?
-		WHERE id = ?`, content, now, now, id); err != nil {
 		return nil, err
 	}
 	return s.GetComment(ctx, id, editorID)
@@ -281,6 +292,10 @@ func (s *Store) hydrateComments(ctx context.Context, comments []*Comment, viewer
 	if err != nil {
 		return err
 	}
+	arts, err := s.queryArtifactRefs(ctx, "comment", ph, args)
+	if err != nil {
+		return err
+	}
 	for _, c := range comments {
 		if v, ok := atts[c.ID]; ok {
 			c.Attachments = v
@@ -291,9 +306,13 @@ func (s *Store) hydrateComments(ctx context.Context, comments []*Comment, viewer
 		if v, ok := mens[c.ID]; ok {
 			c.Mentions = v
 		}
+		if v, ok := arts[c.ID]; ok {
+			c.Artifacts = v
+		}
 		if deleted[c.ID] {
 			c.Attachments = []Attachment{}
 			c.Reactions = []Reaction{}
+			c.Artifacts = []ArtifactRef{}
 		}
 	}
 	return nil

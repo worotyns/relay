@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Code2, GitBranch, ListTodo, LockKeyhole, Minus, Paperclip, Send, Table2, X } from 'lucide-react'
+import { Code2, FileText, GitBranch, ListTodo, LockKeyhole, Minus, Paperclip, Send, Table2, X } from 'lucide-react'
 import { api, ApiError, errorMessage } from '../lib/api'
+import { artifactReference, detectArtifactToken, filterArtifacts } from '../lib/artifactAutocomplete'
 import { clearDraft, getDraft, saveDraft } from '../lib/db'
 import { queuePost } from '../lib/outbox'
-import type { Attachment, Member, Page, Post, Space, SpaceAgent } from '../lib/types'
+import type { Artifact, Attachment, Member, Page, Post, Space, SpaceAgent } from '../lib/types'
 import { cn, formatBytes, isImage, uuidv7 } from '../lib/utils'
 import { useOnline } from '../lib/useOnline'
 import { useUI } from '../app/UIContext'
@@ -14,7 +15,7 @@ const MAX_CHARS = 20_000
 const MAX_ATTACHMENTS = 10
 const MAX_FILE_BYTES = 8 * 1024 * 1024
 
-type Suggestion = { kind: 'mention' | 'command'; query: string; start: number; end: number }
+type Suggestion = { kind: 'mention' | 'command' | 'artifact'; query: string; start: number; end: number }
 
 interface Mentionable {
   username: string
@@ -48,6 +49,10 @@ function detectSuggestion(text: string, caret: number): Suggestion | null {
       start: caret - mention[1].length - 1,
       end: caret,
     }
+  }
+  const artifact = detectArtifactToken(text, caret)
+  if (artifact) {
+    return { kind: 'artifact', ...artifact }
   }
   const command = /(?:^|\n)\/([a-z-]*)$/.exec(before)
   if (command) {
@@ -95,6 +100,11 @@ export function Composer({ space, placeholder, autoFocus, onPosted }: ComposerPr
     queryFn: () => api.get<Page<SpaceAgent>>(`/spaces/${space.slug}/agents`),
     staleTime: 60_000,
   })
+  const artifactsQuery = useQuery({
+    queryKey: ['artifacts', space.slug],
+    queryFn: () => api.get<Page<Artifact>>(`/spaces/${space.slug}/artifacts`),
+    staleTime: 30_000,
+  })
 
   const mentionables = useMemo<Mentionable[]>(() => {
     const seen = new Set<string>()
@@ -130,7 +140,17 @@ export function Composer({ space, placeholder, autoFocus, onPosted }: ComposerPr
     return SLASH_COMMANDS.filter((cmd) => !suggestion.query || cmd.name.startsWith(suggestion.query))
   }, [suggestion])
 
-  const optionCount = suggestion?.kind === 'mention' ? mentionOptions.length : commandOptions.length
+  const artifactOptions = useMemo(() => {
+    if (suggestion?.kind !== 'artifact') return []
+    return filterArtifacts(artifactsQuery.data?.items ?? [], suggestion.query)
+  }, [artifactsQuery.data, suggestion])
+
+  const optionCount =
+    suggestion?.kind === 'mention'
+      ? mentionOptions.length
+      : suggestion?.kind === 'artifact'
+        ? artifactOptions.length
+        : commandOptions.length
 
   useEffect(() => {
     setActiveSuggestion(0)
@@ -159,6 +179,10 @@ export function Composer({ space, placeholder, autoFocus, onPosted }: ComposerPr
       const person = mentionOptions[index]
       if (!person) return
       replaceRange(suggestion.start, suggestion.end, `@${person.username} `)
+    } else if (suggestion.kind === 'artifact') {
+      const artifact = artifactOptions[index]
+      if (!artifact) return
+      replaceRange(suggestion.start, suggestion.end, artifactReference(artifact.slug))
     } else {
       const command = commandOptions[index]
       if (!command) return
@@ -379,9 +403,23 @@ export function Composer({ space, placeholder, autoFocus, onPosted }: ComposerPr
         aria-describedby="composer-hint"
       />
       {suggestion && optionCount > 0 && (
-        <div className="composer-suggest" role="listbox" aria-label={suggestion.kind === 'mention' ? 'Mentions' : 'Commands'}>
+        <div
+          className="composer-suggest"
+          role="listbox"
+          aria-label={
+            suggestion.kind === 'mention'
+              ? 'Mentions'
+              : suggestion.kind === 'artifact'
+                ? 'Artifacts'
+                : 'Commands'
+          }
+        >
           <div className="composer-suggest-head">
-            {suggestion.kind === 'mention' ? 'mention' : 'command'}
+            {suggestion.kind === 'mention'
+              ? 'mention'
+              : suggestion.kind === 'artifact'
+                ? 'artifact'
+                : 'command'}
             <span className="ml-auto text-[9px] text-faint">↑↓ · enter</span>
           </div>
           {suggestion.kind === 'mention'
@@ -403,12 +441,11 @@ export function Composer({ space, placeholder, autoFocus, onPosted }: ComposerPr
                   <span className="ml-auto truncate text-[10px] text-faint">{person.display_name}</span>
                 </button>
               ))
-            : commandOptions.map((command, index) => {
-                const Icon = command.icon
-                return (
+            : suggestion.kind === 'artifact'
+              ? artifactOptions.map((artifact, index) => (
                   <button
                     type="button"
-                    key={command.name}
+                    key={artifact.id}
                     role="option"
                     aria-selected={index === activeSuggestion}
                     className={cn('composer-suggest-item', index === activeSuggestion && 'active')}
@@ -417,13 +454,32 @@ export function Composer({ space, placeholder, autoFocus, onPosted }: ComposerPr
                       chooseSuggestion(index)
                     }}
                   >
-                    <Icon size={12} className="text-cyan" />
-                    <span className="text-fg">/{command.name}</span>
-                    <span className="text-[10px] text-faint">{command.label}</span>
-                    <span className="ml-auto text-[10px] text-faint">{command.hint}</span>
+                    <FileText size={12} className="text-cyan" />
+                    <span className="text-fg">${artifact.slug}.md</span>
+                    <span className="ml-auto truncate text-[10px] text-faint">{artifact.title}</span>
                   </button>
-                )
-              })}
+                ))
+              : commandOptions.map((command, index) => {
+                  const Icon = command.icon
+                  return (
+                    <button
+                      type="button"
+                      key={command.name}
+                      role="option"
+                      aria-selected={index === activeSuggestion}
+                      className={cn('composer-suggest-item', index === activeSuggestion && 'active')}
+                      onMouseDown={(event) => {
+                        event.preventDefault()
+                        chooseSuggestion(index)
+                      }}
+                    >
+                      <Icon size={12} className="text-cyan" />
+                      <span className="text-fg">/{command.name}</span>
+                      <span className="text-[10px] text-faint">{command.label}</span>
+                      <span className="ml-auto text-[10px] text-faint">{command.hint}</span>
+                    </button>
+                  )
+                })}
         </div>
       )}
 
@@ -505,7 +561,7 @@ export function Composer({ space, placeholder, autoFocus, onPosted }: ComposerPr
           </span>
         )}
         <span className="composer-hint" id="composer-hint">
-          @ mention · / command · ⌘↵ post
+          @ mention · $ artifact · / command · ⌘↵ post
         </span>
         <button
           type="button"
