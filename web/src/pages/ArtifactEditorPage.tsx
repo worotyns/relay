@@ -4,7 +4,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Clock,
+  Columns2,
   Copy,
+  Eye,
   FileText,
   Link2,
   Paperclip,
@@ -27,6 +29,20 @@ import { cn, relativeTime } from '../lib/utils'
 import { Attachments } from '../components/Attachments'
 import { ConfirmDialog } from '../components/Dialog'
 import { Markdown } from '../components/Markdown'
+
+type ArtifactView = 'source' | 'preview' | 'split'
+
+const ARTIFACT_VIEW_KEY = 'relay.artifactView'
+
+function storedArtifactView(): ArtifactView | null {
+  try {
+    const value = window.localStorage.getItem(ARTIFACT_VIEW_KEY)
+    if (value === 'source' || value === 'preview' || value === 'split') return value
+  } catch {
+    // Storage is optional.
+  }
+  return null
+}
 
 export function ArtifactEditorPage() {
   const { slug = '', artifactSlug = '' } = useParams<{ slug: string; artifactSlug: string }>()
@@ -81,6 +97,11 @@ export function ArtifactEditorPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [conflict, setConflict] = useState(false)
   const [viewRevision, setViewRevision] = useState<number | null>(null)
+  const [viewMode, setViewMode] = useState<ArtifactView>(() => {
+    const stored = storedArtifactView()
+    if (stored) return stored
+    return canWrite ? 'source' : 'preview'
+  })
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [removeAttachment, setRemoveAttachment] = useState<Attachment | null>(null)
   const [attachBusy, setAttachBusy] = useState(false)
@@ -88,6 +109,15 @@ export function ArtifactEditorPage() {
   const [activeSuggestion, setActiveSuggestion] = useState(0)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+
+  const changeView = (mode: ArtifactView) => {
+    setViewMode(mode)
+    try {
+      window.localStorage.setItem(ARTIFACT_VIEW_KEY, mode)
+    } catch {
+      // Persisting is best-effort.
+    }
+  }
 
   useEffect(() => {
     if (!artifact || artifact.id === loadedID) return
@@ -366,7 +396,41 @@ export function ArtifactEditorPage() {
         </label>
       </div>
 
-      <div className="artifact-split">
+      <div className="artifact-view-bar">
+        <span className="artifact-view-label">view</span>
+        <div className="artifact-view-toggle" role="group" aria-label="Artifact view">
+          <button
+            type="button"
+            className={cn(viewMode === 'source' && 'active')}
+            aria-pressed={viewMode === 'source'}
+            onClick={() => changeView('source')}
+          >
+            <FileText size={11} />
+            source
+          </button>
+          <button
+            type="button"
+            className={cn(viewMode === 'preview' && 'active')}
+            aria-pressed={viewMode === 'preview'}
+            onClick={() => changeView('preview')}
+          >
+            <Eye size={11} />
+            preview
+          </button>
+          <button
+            type="button"
+            className={cn(viewMode === 'split' && 'active')}
+            aria-pressed={viewMode === 'split'}
+            onClick={() => changeView('split')}
+          >
+            <Columns2 size={11} />
+            side by side
+          </button>
+        </div>
+      </div>
+
+      <div className={cn('artifact-split', `is-${viewMode}`)}>
+        {viewMode !== 'preview' && (
         <div className="artifact-editor-pane">
           <div className="artifact-pane-head">
             <span>markdown</span>
@@ -416,7 +480,9 @@ export function ArtifactEditorPage() {
             </div>
           )}
         </div>
+        )}
 
+        {viewMode !== 'source' && (
         <div className="artifact-editor-pane artifact-preview">
           <div className="artifact-pane-head">
             <span>preview</span>
@@ -428,6 +494,7 @@ export function ArtifactEditorPage() {
             </Markdown>
           </div>
         </div>
+        )}
       </div>
 
       {canWrite && (

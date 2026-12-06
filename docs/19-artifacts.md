@@ -64,7 +64,9 @@ access to the target, but read access is instance-wide).
 - `/s/:slug/artifacts`: list, search, create.
 - `/s/:slug/artifacts/:slug`: editor with title, description, Markdown body,
   attachments, save revision, history, backlinks.
-- Split edit/preview using the same Markdown renderer (raw HTML disabled).
+- View toggle: **source**, **preview** or **side by side**, using the same Markdown
+  renderer (raw HTML disabled). The choice is persisted; writers default to source,
+  read-only members to preview. Single-pane modes get a taller editor.
 - `$` autocomplete in the composer and artifact editor resolves artifacts in the current
   Space; `#` offers Space links + tags; `@` offers people/agents.
 - Copy actions: "copy reference" (`$slug.md`) and "copy MCP reference".

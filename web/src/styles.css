@@ -3216,3 +3216,62 @@ hr {
     padding-left: 6px;
   }
 }
+
+/* artifact view switcher */
+.artifact-view-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.artifact-view-label {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+
+.artifact-view-toggle {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+}
+
+.artifact-view-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  color: var(--fg-muted);
+  font-size: 10.5px;
+}
+
+.artifact-view-toggle button + button {
+  border-left: 1px solid var(--border);
+}
+
+.artifact-view-toggle button:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.artifact-view-toggle button.active {
+  background: color-mix(in srgb, var(--purple) 16%, transparent);
+  color: var(--purple);
+}
+
+.artifact-split.is-source,
+.artifact-split.is-preview {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 60dvh;
+}
+
+@media (max-width: 760px) {
+  .artifact-split.is-source,
+  .artifact-split.is-preview {
+    min-height: 50dvh;
+  }
+}
