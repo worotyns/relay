@@ -654,8 +654,9 @@ var catalog = []Tool{
 	{
 		Name: ToolMailPrepare,
 		Description: "Prepare an email draft for human approval. It creates an email card in the Space " +
-			"but never sends anything; a human must approve it. Use this for outbound email instead of " +
-			"claiming the mail was sent.",
+			"but never sends anything; a human must approve it. Use this whenever the user asks you to " +
+			"write or prepare an email: call it with to/cc/subject/body instead of pasting the email body " +
+			"only into your reply. Never claim the mail was sent.",
 		Write: true,
 		Scope: "mail:send",
 		Parameters: objSchema(map[string]any{

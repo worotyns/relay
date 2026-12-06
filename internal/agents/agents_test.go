@@ -833,3 +833,19 @@ func TestAgentPreparesMailDraft(t *testing.T) {
 		t.Fatalf("recipients = %v", card.To)
 	}
 }
+
+func TestContextTellsAgentsAboutMailPrepare(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	run := &store.AgentRun{
+		ID: "run-mail-prompt", AgentID: f.agent.ID, SpaceID: f.space.ID,
+		TriggerPostID: &f.post.ID, Depth: 0,
+	}
+	prompt, err := NewContextBuilder(st).Build(context.Background(), f.agent, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(prompt.System, "relay.mail.prepare") {
+		t.Fatal("mail.prepare instruction missing from the agent prompt")
+	}
+}
