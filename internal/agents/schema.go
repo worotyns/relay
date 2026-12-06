@@ -656,7 +656,8 @@ var catalog = []Tool{
 		Description: "Prepare an email draft for human approval. It creates an email card in the Space " +
 			"but never sends anything; a human must approve it. Use this whenever the user asks you to " +
 			"write or prepare an email: call it with to/cc/subject/body instead of pasting the email body " +
-			"only into your reply. Never claim the mail was sent.",
+			"only into your reply. In a thread it defaults to a reply under the triggering comment. " +
+			"Never claim the mail was sent.",
 		Write: true,
 		Scope: "mail:send",
 		Parameters: objSchema(map[string]any{
@@ -681,10 +682,10 @@ var catalog = []Tool{
 			},
 			"subject": stringSchema("Email subject.", 1, 200),
 			"body":    stringSchema("Email body (plain text or Markdown).", 1, 30000),
-			"post_id": stringSchema("Optional post id to prepare the email as a reply in that thread.", 1, 64),
+			"post_id": stringSchema("Optional post id. Defaults to the triggering post/thread.", 1, 64),
 			"parent_id": map[string]any{
 				"type":        []any{"string", "null"},
-				"description": "Optional comment id to reply to (requires post_id).",
+				"description": "Optional comment id. Defaults to the triggering comment when present.",
 			},
 		}, "space_slug", "to", "subject", "body"),
 	},

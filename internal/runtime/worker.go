@@ -246,6 +246,8 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 		MaxAgentDepth:    maxDepth,
 		RunID:            run.ID,
 		AgentPermissions: string(agent.ToolPermissions),
+		TriggerPostID:    valueOrEmpty(run.TriggerPostID),
+		TriggerCommentID: valueOrEmpty(run.TriggerComment),
 	}
 	tools, err := w.registry.AllowedTools(ctx, cc)
 	if err != nil {
@@ -288,6 +290,7 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 	}
 	usage := runTokenUsage{}
 	toolsDisabled := false
+	var draftPostID, draftCommentID *string
 
 	for iteration := 0; iteration < maxIterations; iteration++ {
 		if w.cancelled(ctx, run.ID) {
@@ -406,6 +409,10 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 				if binding, ok := mcpBindings[name]; ok {
 					mcpServer = binding.serverID
 					result = w.executeMCPTool(ctx, run, binding, rawArgs)
+				} else if name == agents.ToolMailPrepare && (draftPostID != nil || draftCommentID != nil) {
+					result = agents.Result{OK: false, Error: &agents.Error{
+						Code: "conflict", Message: "An email draft was already prepared in this run.",
+					}}
 				} else {
 					result = w.registry.Execute(ctx, cc, name, rawArgs)
 				}
@@ -419,6 +426,12 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 					payload["mcp_server"] = mcpServer
 				}
 				w.addEvent(ctx, run.ID, "tool_result", payload)
+				if name == agents.ToolMailPrepare && result.OK {
+					if data, ok := result.Data.(map[string]any); ok {
+						draftPostID = resultStringPointer(data["post_id"])
+						draftCommentID = resultStringPointer(data["comment_id"])
+					}
+				}
 				resultJSON, err := json.Marshal(result)
 				if err != nil {
 					resultJSON = []byte(`{"ok":false,"error":{"code":"internal","message":"Internal error."}}`)
@@ -442,7 +455,7 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 			w.finishCancelled(ctx, job, run, usage)
 			return
 		}
-		w.publish(ctx, job, run, agent, content, usage, maxDepth)
+		w.publish(ctx, job, run, agent, content, usage, maxDepth, draftPostID, draftCommentID)
 		return
 	}
 
@@ -451,7 +464,8 @@ func (w *Worker) process(ctx context.Context, job *store.Job) {
 
 // publish creates the agent's reply exactly once for this worker attempt and
 // completes the run.
-func (w *Worker) publish(ctx context.Context, job *store.Job, run *store.AgentRun, agent *store.Agent, content string, usage runTokenUsage, maxDepth int) {
+func (w *Worker) publish(ctx context.Context, job *store.Job, run *store.AgentRun, agent *store.Agent,
+	content string, usage runTokenUsage, maxDepth int, draftPostID, draftCommentID *string) {
 	fresh, err := w.store.GetRun(ctx, run.ID)
 	if err != nil || fresh.Status != "running" {
 		if err == nil && fresh.Status == "cancelled" {
@@ -476,11 +490,32 @@ func (w *Worker) publish(ctx context.Context, job *store.Job, run *store.AgentRu
 	depth := run.Depth + 1
 	var resultPost, resultComment string
 
+	// mail.prepare already created the visible stream item and email card.
+	// Publishing the model's final summary too would duplicate the reply.
+	if draftPostID != nil || draftCommentID != nil {
+		w.addEvent(ctx, run.ID, "output", map[string]any{
+			"content": truncateRunes(content, 20000),
+		})
+		if draftPostID != nil {
+			resultPost = *draftPostID
+		}
+		if draftCommentID != nil {
+			resultComment = *draftCommentID
+		}
+		w.completeRun(ctx, job, run, agent, resultPost, resultComment, usage)
+		return
+	}
+
 	if run.TriggerPostID != nil && strings.TrimSpace(*run.TriggerPostID) != "" {
 		body := truncateRunes(content, 10000)
+		var parentID *string
+		if run.TriggerComment != nil && strings.TrimSpace(*run.TriggerComment) != "" {
+			parentID = run.TriggerComment
+		}
 		comment, err := w.store.CreateComment(ctx, store.CreateCommentInput{
 			PostID:        *run.TriggerPostID,
 			AuthorID:      agent.UserID,
+			ParentID:      parentID,
 			Content:       body,
 			AgentDepth:    depth,
 			MaxAgentDepth: maxDepth,
@@ -513,6 +548,24 @@ func (w *Worker) publish(ctx context.Context, job *store.Job, run *store.AgentRu
 	}
 
 	w.completeRun(ctx, job, run, agent, resultPost, resultComment, usage)
+}
+
+func resultStringPointer(value any) *string {
+	switch v := value.(type) {
+	case *string:
+		if v != nil && strings.TrimSpace(*v) != "" {
+			return v
+		}
+	case string:
+		if strings.TrimSpace(v) != "" {
+			copy := v
+			return &copy
+		}
+	case json.Number:
+		text := v.String()
+		return &text
+	}
+	return nil
 }
 
 func (w *Worker) completeRun(ctx context.Context, job *store.Job, run *store.AgentRun,

@@ -52,7 +52,7 @@ func (s *Server) handleApproveMailDraft(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if _, err := s.mail.SendManual(r.Context(), mailpkg.ManualMessage{
-		User: u, Space: sp, PostID: card.PostID, CommentID: card.CommentID, CardID: card.ID,
+		User: u, Space: sp, PostID: &post.ID, CommentID: card.CommentID, CardID: card.ID,
 		To: card.To, Cc: card.Cc, Bcc: bcc, Subject: card.Subject, Body: card.BodyMD,
 	}); err != nil {
 		s.fail(w, r, err)

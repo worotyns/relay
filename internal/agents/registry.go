@@ -27,6 +27,8 @@ type CallContext struct {
 	MaxAgentDepth    int
 	RunID            string
 	AgentPermissions string
+	TriggerPostID    string
+	TriggerCommentID string
 }
 
 func (cc CallContext) hasScope(scope string) bool {
@@ -780,8 +782,12 @@ func (r *Registry) mailPrepare(ctx context.Context, cc CallContext, args map[str
 	}
 
 	var postID, commentID *string
-	if raw := strings.TrimSpace(strArg(args, "post_id")); raw != "" {
-		post, err := r.store.GetPost(ctx, raw, cc.ActorID)
+	rawPost := strings.TrimSpace(strArg(args, "post_id"))
+	if rawPost == "" {
+		rawPost = cc.TriggerPostID
+	}
+	if rawPost != "" {
+		post, err := r.store.GetPost(ctx, rawPost, cc.ActorID)
 		if err != nil {
 			return failResult("not_found", "Post not found.")
 		}
@@ -791,6 +797,9 @@ func (r *Registry) mailPrepare(ctx context.Context, cc CallContext, args map[str
 		var parentID *string
 		if rawParent, ok := args["parent_id"].(string); ok && strings.TrimSpace(rawParent) != "" {
 			parent := strings.TrimSpace(rawParent)
+			parentID = &parent
+		} else if strings.TrimSpace(cc.TriggerCommentID) != "" {
+			parent := strings.TrimSpace(cc.TriggerCommentID)
 			parentID = &parent
 		}
 		comment, err := r.store.CreateComment(ctx, store.CreateCommentInput{
@@ -817,8 +826,12 @@ func (r *Registry) mailPrepare(ctx context.Context, cc CallContext, args map[str
 		r.emit(ctx, "post.created", sp.ID, cc.ActorID, post)
 	}
 
-	card, err := r.store.CreateMailDraftCard(ctx, postID, commentID, cc.ActorID,
+	card, err := r.store.CreateMailDraftCard(ctx, postID, nil, cc.ActorID,
 		to, ccList, bcc, subject, body)
+	if commentID != nil {
+		card, err = r.store.CreateMailDraftCard(ctx, nil, commentID, cc.ActorID,
+			to, ccList, bcc, subject, body)
+	}
 	if err != nil {
 		return failResultFrom(err)
 	}

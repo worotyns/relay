@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -74,6 +75,8 @@ type fakeProvider struct {
 	calls       int
 	postID      string
 	toolFirst   bool
+	toolName    string
+	toolArgs    string
 	block       chan struct{}
 	started     chan struct{}
 	startedOnce sync.Once
@@ -110,10 +113,18 @@ func (f *fakeProvider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	if call == 1 && f.toolFirst {
+		name := f.toolName
+		if name == "" {
+			name = "relay.post.get"
+		}
+		args := f.toolArgs
+		if args == "" {
+			args = `{"post_id":"` + f.postID + `"}`
+		}
 		_, _ = io.WriteString(w, `{
 			"id":"gen-1","model":"test/model",
 			"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[
-				{"id":"call_1","type":"function","function":{"name":"relay.post.get","arguments":"{\"post_id\":\"`+f.postID+`\"}"}}
+				{"id":"call_1","type":"function","function":{"name":"`+name+`","arguments":`+strconv.Quote(args)+`}}
 			]},"finish_reason":"tool_calls"}],
 			"usage":{"prompt_tokens":100,"completion_tokens":10,"total_tokens":110,"cost":0.001}
 		}`)
@@ -444,5 +455,80 @@ func TestWorkerUsesOutboundMCPTools(t *testing.T) {
 	}
 	if run.Status != "completed" || !mcpCalled {
 		t.Fatalf("run status=%s mcpCalled=%v", run.Status, mcpCalled)
+	}
+}
+
+func TestWorkerMailPrepareSuppressesFinalComment(t *testing.T) {
+	st := newRuntimeStore(t)
+	f := newRuntimeFixture(t, st)
+	fake := &fakeProvider{
+		postID:    f.post.ID,
+		toolFirst: true,
+		toolName:  "relay.mail.prepare",
+		toolArgs:  `{"space_slug":"general","to":["anna@example.com"],"subject":"Hello","body":"Draft body"}`,
+	}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	worker := newTestWorker(t, st, srv.URL)
+	run, err := st.CreateRun(context.Background(), f.agent.ID, f.space.ID, &f.post.ID, nil, "", 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := worker.runOnce(context.Background()); err != nil || !claimed {
+		t.Fatalf("run once: claimed=%v err=%v", claimed, err)
+	}
+	run, err = st.GetRun(context.Background(), run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Status != "completed" || run.ResultComment == nil {
+		t.Fatalf("run did not complete with the draft: %+v", run)
+	}
+	thread, err := st.GetThread(context.Background(), f.post.ID, f.admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(thread.Comments) != 1 {
+		t.Fatalf("expected one draft comment, got %d", len(thread.Comments))
+	}
+	comment := thread.Comments[0]
+	if comment.EmailCard == nil || !comment.EmailCard.Draft {
+		t.Fatalf("draft card missing: %+v", comment.EmailCard)
+	}
+}
+
+func TestWorkerReplyStaysUnderTriggerComment(t *testing.T) {
+	st := newRuntimeStore(t)
+	f := newRuntimeFixture(t, st)
+	parent, err := st.CreateComment(context.Background(), store.CreateCommentInput{
+		PostID: f.post.ID, AuthorID: f.admin.ID, Content: "Parent question", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeProvider{postID: f.post.ID}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	worker := newTestWorker(t, st, srv.URL)
+	run, err := st.CreateRun(context.Background(), f.agent.ID, f.space.ID, &f.post.ID, &parent.ID, "", 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := worker.runOnce(context.Background()); err != nil || !claimed {
+		t.Fatalf("run once: claimed=%v err=%v", claimed, err)
+	}
+	thread, err := st.GetThread(context.Background(), f.post.ID, f.admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(thread.Comments) != 1 || len(thread.Comments[0].Replies) != 1 {
+		t.Fatalf("agent reply did not stay under the parent: %+v", thread.Comments)
+	}
+	reply := thread.Comments[0].Replies[0]
+	if reply.ParentID == nil || *reply.ParentID != parent.ID {
+		t.Fatalf("reply parent = %v, want %s", reply.ParentID, parent.ID)
+	}
+	if run.ID == "" {
+		t.Fatal("missing run")
 	}
 }

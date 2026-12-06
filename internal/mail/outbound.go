@@ -226,6 +226,24 @@ func notificationSubject(ctx context.Context, s *Service, post *store.Post, comm
 			base = subject
 		}
 	}
+	if base == "" {
+		var prev *store.MailThread
+		if comment != nil && comment.ParentID != nil {
+			if thread, err := s.store.MailThreadForComment(ctx, *comment.ParentID); err == nil {
+				prev = thread
+			}
+		}
+		if prev == nil {
+			if thread, err := s.store.LatestMailThreadForPost(ctx, post.ID); err == nil {
+				prev = thread
+			}
+		}
+		if prev != nil {
+			if subject, err := s.store.MailOutboxSubjectForMessageID(ctx, prev.MessageID); err == nil {
+				base = subject
+			}
+		}
+	}
 	if base != "" {
 		base = strings.TrimSpace(base)
 		if comment != nil {
@@ -299,14 +317,8 @@ func commentBodyForEmail(comment *store.Comment, post *store.Post) string {
 		author = comment.Author.DisplayName
 		body = comment.Content
 	}
-	body = stripGuestMentions(body)
-	var b strings.Builder
-	b.WriteString(body)
-	if name := strings.TrimSpace(author); name != "" {
-		b.WriteString("\n\n— ")
-		b.WriteString(name)
-	}
-	return strings.TrimSpace(b.String())
+	_ = author
+	return strings.TrimSpace(stripGuestMentions(body))
 }
 
 var guestMentionPattern = regexp.MustCompile(`(?i)@mail-[0-9a-f]+\b`)

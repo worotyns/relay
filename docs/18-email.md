@@ -75,9 +75,9 @@ The plus suffix is validated against `spaces.slug` and the sender's write access
     `Auto-Submitted: auto-generated`.
   - Subject is just `Re: <post title>`; Relay IDs live in `X-Relay-Post-Id` /
     `X-Relay-Comment-Id` headers, never in the subject.
-  - multipart text + simple escaped HTML; the body is the user content plus
-    `— <author display name>`. Guest usernames (`@mail-…`) are stripped, and there is no
-    Relay footer or “open in Relay” link.
+  - multipart text + simple escaped HTML; the body is the user content only. Guest
+    usernames (`@mail-…`) are stripped, and there is no signature, footer or “open in
+    Relay” link.
 - When replying in the stream to an email guest, the reply box shows an
   “This reply will also be emailed to …” banner and an optional To/Subject/Body preview.
 - SMTP worker retries with backoff; durable rows survive restarts.

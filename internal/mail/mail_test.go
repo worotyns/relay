@@ -651,6 +651,12 @@ func TestNotificationThreadsHeadersAndHidesGuestHandles(t *testing.T) {
 	if err := h.store.AddMailThread(ctx, "inbound-guest@example.com", &post.ID, &original.ID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := h.store.CreateMailMessage(ctx, store.MailMessage{
+		MessageID: "inbound-guest@example.com", FromEmail: "guest@example.com",
+		Subject: "Odp: Inny temat", PostID: &post.ID, CommentID: &original.ID, Status: "processed",
+	}); err != nil {
+		t.Fatal(err)
+	}
 	reply, err := h.store.CreateComment(ctx, store.CreateCommentInput{
 		PostID: post.ID, AuthorID: h.admin.ID, ParentID: &original.ID,
 		Content: "@" + guest.Username + "\n\nCześć, rozumiem wątpliwości.", MaxAgentDepth: 2,
@@ -664,7 +670,7 @@ func TestNotificationThreadsHeadersAndHidesGuestHandles(t *testing.T) {
 	}
 	raw := string(h.sender.sent[0].raw)
 	for _, want := range []string{
-		"Subject: Re: Propozycja publikowania",
+		"Subject: Re: Inny temat",
 		"In-Reply-To: <inbound-guest@example.com>",
 		"References: <inbound-guest@example.com>",
 		"X-Relay-Post-Id: " + post.ID,
@@ -673,7 +679,7 @@ func TestNotificationThreadsHeadersAndHidesGuestHandles(t *testing.T) {
 			t.Fatalf("missing %q in outbound:\n%s", want, raw)
 		}
 	}
-	for _, unwanted := range []string{"[relay:", "Open in Relay", "Reply to this email", "@" + guest.Username} {
+	for _, unwanted := range []string{"[relay:", "Open in Relay", "Reply to this email", "@" + guest.Username, "\n\n— "} {
 		if strings.Contains(raw, unwanted) {
 			t.Fatalf("unwanted %q leaked into outbound:\n%s", unwanted, raw)
 		}

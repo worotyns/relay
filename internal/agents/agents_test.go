@@ -849,3 +849,40 @@ func TestContextTellsAgentsAboutMailPrepare(t *testing.T) {
 		t.Fatal("mail.prepare instruction missing from the agent prompt")
 	}
 }
+
+func TestAgentMailDraftDefaultsToTriggerThread(t *testing.T) {
+	st := newTestStore(t)
+	f := newFixture(t, st, "")
+	parent, err := st.CreateComment(context.Background(), store.CreateCommentInput{
+		PostID: f.post.ID, AuthorID: f.admin.ID, Content: "Parent", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc := agentContext(f)
+	cc.TriggerPostID = f.post.ID
+	cc.TriggerCommentID = parent.ID
+	res := NewRegistry(st, nil).Execute(context.Background(), cc, ToolMailPrepare,
+		json.RawMessage(`{"space_slug":"general","to":["anna@example.com"],"subject":"Hello","body":"Draft body"}`))
+	if !res.OK {
+		t.Fatalf("mail.prepare failed: %+v", res.Error)
+	}
+	raw, _ := json.Marshal(res.Data)
+	var out struct {
+		CardID string `json:"card_id"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	card, err := st.GetMailCard(context.Background(), out.CardID)
+	if err != nil || card.CommentID == nil {
+		t.Fatalf("draft card: %+v err=%v", card, err)
+	}
+	comment, err := st.GetComment(context.Background(), *card.CommentID, f.admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if comment.ParentID == nil || *comment.ParentID != parent.ID {
+		t.Fatalf("draft parent = %v, want %s", comment.ParentID, parent.ID)
+	}
+}

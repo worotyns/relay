@@ -284,6 +284,19 @@ func (s *Store) MailSubjectForComment(ctx context.Context, commentID string) (st
 	return subject, err
 }
 
+// MailOutboxSubjectForMessageID returns the subject used for an outbound message.
+func (s *Store) MailOutboxSubjectForMessageID(ctx context.Context, messageID string) (string, error) {
+	messageID = normalizeStoreMessageID(messageID)
+	var subject string
+	err := s.db.QueryRowContext(ctx, `SELECT subject FROM mail_outbox
+		WHERE lower(replace(replace(json_extract(headers_json, '$.Message-ID'), '<', ''), '>', '')) = ?
+		ORDER BY created_at DESC LIMIT 1`, messageID).Scan(&subject)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return subject, err
+}
+
 // MailThreadForComment returns the newest Message-ID mapped to a comment.
 func (s *Store) MailThreadForComment(ctx context.Context, commentID string) (*MailThread, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT message_id,post_id,comment_id,created_at
