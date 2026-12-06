@@ -1002,6 +1002,324 @@ func TestArchivePostHidesButKeepsThread(t *testing.T) {
 	}
 }
 
+func TestMovePostBetweenSpaces(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	bob := h.user("bob@example.com")
+	bobID := aliceUserID(t, h, bob)
+
+	for _, spec := range []struct{ slug, name string }{
+		{"move-source", "Move Source"},
+		{"move-target", "Move Target"},
+	} {
+		resp, body := alice.do(http.MethodPost, "/api/v1/spaces", map[string]any{
+			"slug": spec.slug, "name": spec.name,
+		})
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("create %s: %d %s", spec.slug, resp.StatusCode, body)
+		}
+	}
+	resp, body := alice.do(http.MethodPost, "/api/v1/spaces/move-source/members", map[string]any{
+		"username": "bob", "role": "member",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("add bob to source: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = bob.do(http.MethodPost, "/api/v1/spaces/move-source/posts", map[string]any{
+		"content": "move this thread", "tag_slugs": []string{"alpha"},
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	}
+	post := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+
+	att, err := h.store.CreateAttachment(context.Background(), bobID, "media/move-test.txt",
+		"move.txt", "text/plain", 4, "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body = bob.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/attachments", map[string]any{
+		"attachment_ids": []string{att.ID},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("attach: %d %s", resp.StatusCode, body)
+	}
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/comments", map[string]any{
+		"content": "keep this comment",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("comment: %d %s", resp.StatusCode, body)
+	}
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/pin", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("pin: %d %s", resp.StatusCode, body)
+	}
+
+	// The author needs write access in the target Space.
+	resp, body = bob.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/move", map[string]any{
+		"space_slug": "move-target",
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-member target move: got %d %s", resp.StatusCode, body)
+	}
+	resp, body = alice.do(http.MethodPost, "/api/v1/spaces/move-target/members", map[string]any{
+		"username": "bob", "role": "readonly",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("add readonly target member: %d %s", resp.StatusCode, body)
+	}
+	resp, body = bob.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/move", map[string]any{
+		"space_slug": "move-target",
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("read-only target move: got %d %s", resp.StatusCode, body)
+	}
+
+	// Archived posts must be restored first.
+	resp, body = bob.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/archive", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("archive: %d %s", resp.StatusCode, body)
+	}
+	resp, body = bob.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/move", map[string]any{
+		"space_slug": "move-target",
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("archived move: got %d %s", resp.StatusCode, body)
+	}
+	resp, body = bob.do(http.MethodDelete, "/api/v1/posts/"+post.ID+"/archive", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("restore: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = alice.do(http.MethodPatch, "/api/v1/spaces/move-target/members/bob", map[string]any{
+		"role": "member",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("promote bob in target: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = bob.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/move", map[string]any{
+		"space_slug": "move-target",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("move: %d %s", resp.StatusCode, body)
+	}
+	moved := decode[struct {
+		ID    string `json:"id"`
+		Space struct {
+			Slug string `json:"slug"`
+		} `json:"space"`
+		PinnedAt     *string `json:"pinned_at"`
+		CommentCount int     `json:"comment_count"`
+		Tags         []struct {
+			Slug string `json:"slug"`
+		} `json:"tags"`
+		Attachments []struct {
+			ID string `json:"id"`
+		} `json:"attachments"`
+	}](t, body)
+	if moved.ID != post.ID || moved.Space.Slug != "move-target" {
+		t.Fatalf("unexpected moved post: %s", body)
+	}
+	if moved.PinnedAt != nil {
+		t.Fatalf("pin should be cleared on move: %s", body)
+	}
+	if moved.CommentCount != 1 || len(moved.Tags) != 1 || moved.Tags[0].Slug != "alpha" ||
+		len(moved.Attachments) != 1 || moved.Attachments[0].ID != att.ID {
+		t.Fatalf("thread data did not survive the move: %s", body)
+	}
+
+	// The event is persisted for SSE replay.
+	lines, cancel := alice.stream(t, "0")
+	defer cancel()
+	if !waitForLine(lines, "event: post.moved", 2*time.Second) {
+		t.Fatal("post.moved event was not emitted")
+	}
+
+	resp, body = alice.do(http.MethodGet, "/api/v1/posts/"+post.ID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("thread: %d %s", resp.StatusCode, body)
+	}
+	thread := decode[struct {
+		Post struct {
+			Space struct {
+				Slug string `json:"slug"`
+			} `json:"space"`
+		} `json:"post"`
+		Comments []struct {
+			ID string `json:"id"`
+		} `json:"comments"`
+	}](t, body)
+	if thread.Post.Space.Slug != "move-target" || len(thread.Comments) != 1 {
+		t.Fatalf("unexpected thread after move: %s", body)
+	}
+
+	resp, body = alice.do(http.MethodGet, "/api/v1/spaces/move-source/posts", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("source list: %d %s", resp.StatusCode, body)
+	}
+	if containsPostID(body, post.ID) {
+		t.Fatalf("moved post still appears in source: %s", body)
+	}
+	resp, body = alice.do(http.MethodGet, "/api/v1/spaces/move-target/posts?tag=alpha", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("target tag list: %d %s", resp.StatusCode, body)
+	}
+	if !containsPostID(body, post.ID) {
+		t.Fatalf("moved post missing from target: %s", body)
+	}
+}
+
+func TestMovePostSpaceAdminOfBoth(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	bob := h.user("bob@example.com")
+	carol := h.user("carol@example.com")
+	dave := h.user("dave@example.com")
+
+	for _, spec := range []struct{ slug, name string }{
+		{"admin-source", "Admin Source"},
+		{"admin-target", "Admin Target"},
+	} {
+		resp, body := alice.do(http.MethodPost, "/api/v1/spaces", map[string]any{
+			"slug": spec.slug, "name": spec.name,
+		})
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("create %s: %d %s", spec.slug, resp.StatusCode, body)
+		}
+	}
+	for _, slug := range []string{"admin-source", "admin-target"} {
+		for _, username := range []string{"bob", "carol", "dave"} {
+			role := "member"
+			if username == "carol" || (username == "dave" && slug == "admin-source") {
+				role = "admin"
+			}
+			resp, body := alice.do(http.MethodPost, "/api/v1/spaces/"+slug+"/members", map[string]any{
+				"username": username, "role": role,
+			})
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("add %s to %s: %d %s", username, slug, resp.StatusCode, body)
+			}
+		}
+	}
+
+	resp, body := bob.do(http.MethodPost, "/api/v1/spaces/admin-source/posts", map[string]any{
+		"content": "carol can move this",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	}
+	post := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+
+	resp, body = carol.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/move", map[string]any{
+		"space_slug": "admin-target",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin of both move: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = dave.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/move", map[string]any{
+		"space_slug": "admin-source",
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("admin of one Space move: got %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestMovePostRejectsEncryptedSecret(t *testing.T) {
+	h := newHarness(t)
+	alice := h.user("alice@example.com")
+	bob := h.user("bob@example.com")
+	fp := strings.Repeat("A", 40)
+
+	resp, body := alice.do(http.MethodPost, "/api/v1/keys", map[string]any{
+		"fingerprint":        fp,
+		"public_key_armored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n" + strings.Repeat("x", 80) + "\n-----END PGP PUBLIC KEY BLOCK-----",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("key: %d %s", resp.StatusCode, body)
+	}
+	for _, spec := range []struct{ slug, name string }{
+		{"secret-source", "Secret Source"},
+		{"secret-target", "Secret Target"},
+	} {
+		resp, body := alice.do(http.MethodPost, "/api/v1/spaces", map[string]any{
+			"slug": spec.slug, "name": spec.name,
+		})
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("create %s: %d %s", spec.slug, resp.StatusCode, body)
+		}
+	}
+	for _, slug := range []string{"secret-source", "secret-target"} {
+		resp, body = alice.do(http.MethodPost, "/api/v1/spaces/"+slug+"/members", map[string]any{
+			"username": "bob", "role": "member",
+		})
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("add bob to %s: %d %s", slug, resp.StatusCode, body)
+		}
+	}
+
+	resp, body = bob.do(http.MethodPost, "/api/v1/spaces/secret-source/posts", map[string]any{
+		"content": "secret thread",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("post: %d %s", resp.StatusCode, body)
+	}
+	post := decode[struct {
+		ID string `json:"id"`
+	}](t, body)
+	resp, body = alice.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/secrets", map[string]any{
+		"encrypted_payload": "-----BEGIN PGP MESSAGE-----\n\nciphertext",
+		"recipients":        []string{fp},
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("secret: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = bob.do(http.MethodPost, "/api/v1/posts/"+post.ID+"/move", map[string]any{
+		"space_slug": "secret-target",
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("move with secret: got %d %s", resp.StatusCode, body)
+	}
+	resp, body = bob.do(http.MethodGet, "/api/v1/posts/"+post.ID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("thread: %d %s", resp.StatusCode, body)
+	}
+	thread := decode[struct {
+		Post struct {
+			Space struct {
+				Slug string `json:"slug"`
+			} `json:"space"`
+		} `json:"post"`
+	}](t, body)
+	if thread.Post.Space.Slug != "secret-source" {
+		t.Fatalf("post moved despite secret: %s", body)
+	}
+}
+
+func containsPostID(raw []byte, id string) bool {
+	var page struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &page); err != nil {
+		return false
+	}
+	for _, item := range page.Items {
+		if item.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func TestSpaceReactionPalette(t *testing.T) {
 	h := newHarness(t)
 	alice := h.user("alice@example.com")

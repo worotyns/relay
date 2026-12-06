@@ -164,6 +164,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/posts/{id}", s.handleGetPost)
 	mux.HandleFunc("PATCH /api/v1/posts/{id}", s.handleUpdatePost)
 	mux.HandleFunc("DELETE /api/v1/posts/{id}", s.handleDeletePost)
+	mux.HandleFunc("POST /api/v1/posts/{id}/move", s.handleMovePost)
 	mux.HandleFunc("GET /api/v1/posts/{id}/comments", s.handleListComments)
 	mux.HandleFunc("POST /api/v1/posts/{id}/comments", s.handleCreateComment)
 	mux.HandleFunc("PATCH /api/v1/comments/{id}", s.handleUpdateComment)

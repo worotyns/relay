@@ -33,6 +33,7 @@ export function ThreadPage() {
   const space = spaces.find((s) => s.slug === slug)
   const canPin = Boolean(user?.is_instance_admin || space?.role === 'admin')
   const canArchive = Boolean(user?.is_instance_admin || user?.id === thread?.post.author.id || space?.role === 'admin')
+  const canMove = Boolean(user?.is_instance_admin || user?.id === thread?.post.author.id || space?.role === 'admin')
 
   const toggleWatch = async () => {
     if (!thread) return
@@ -168,6 +169,7 @@ export function ThreadPage() {
               canPin={canPin}
               canArchive={canArchive}
               canAddSecret={Boolean(user?.is_instance_admin || space?.role === 'admin' || space?.role === 'member')}
+              canMove={canMove}
               onDeleted={() => navigate(backTo)}
             />
           </div>
