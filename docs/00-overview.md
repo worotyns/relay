@@ -63,4 +63,5 @@ dashboards, multiple databases, multi-machine SQLite writes, offline Vault sync.
 | [19-artifacts.md](19-artifacts.md) | Markdown artifacts, explicit references, MCP |
 | [20-post-move.md](20-post-move.md) | moving a post between Spaces |
 | [21-collections.md](21-collections.md) | schema-backed Space datasets and agent queries |
+| [22-runbook.md](22-runbook.md) | configure, run and test Relay step by step |
 | [decisions/0001-stack.md](decisions/0001-stack.md) | stack rationale and constraints |

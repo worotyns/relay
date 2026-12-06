@@ -153,8 +153,9 @@ type MailInboundConfig struct {
 
 // MailOutboundConfig configures SMTP notification delivery.
 type MailOutboundConfig struct {
-	Enabled bool   `yaml:"enabled"`
-	From    string `yaml:"from"`
+	Enabled    bool   `yaml:"enabled"`
+	From       string `yaml:"from"`
+	ManualSend bool   `yaml:"manual_send"`
 }
 
 type BackupsConfig struct {

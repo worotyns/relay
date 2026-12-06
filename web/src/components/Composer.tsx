@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Code2, FileText, GitBranch, ListTodo, LockKeyhole, Minus, Paperclip, Send, Table2, X } from 'lucide-react'
+import { Code2, FileText, GitBranch, ListTodo, LockKeyhole, Mail, Minus, Paperclip, Send, Table2, X } from 'lucide-react'
 import { api, ApiError, errorMessage } from '../lib/api'
 import { artifactReference, detectArtifactToken, filterArtifacts } from '../lib/artifactAutocomplete'
 import { clearDraft, getDraft, saveDraft } from '../lib/db'
@@ -10,6 +10,7 @@ import { cn, formatBytes, isImage, uuidv7 } from '../lib/utils'
 import { useOnline } from '../lib/useOnline'
 import { useUI } from '../app/UIContext'
 import { SecretDialog, type StagedSecret } from './SecretDialog'
+import { MailComposerDialog } from './MailComposerDialog'
 
 const MAX_CHARS = 20_000
 const MAX_ATTACHMENTS = 10
@@ -36,6 +37,7 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'code', label: 'code block', hint: '```', icon: Code2, insert: '```\n\n```' },
   { name: 'mermaid', label: 'mermaid diagram', hint: 'flowchart', icon: GitBranch, insert: '```mermaid\nflowchart LR\n  idea --> ship\n```' },
   { name: 'table', label: 'table', hint: '| a | b |', icon: Table2, insert: '| column | column |\n| --- | --- |\n| value | value |' },
+  { name: 'mail', label: 'send email', hint: 'to, subject, body', icon: Mail, insert: '' },
   { name: 'divider', label: 'divider', hint: '---', icon: Minus, insert: '---' },
 ]
 
@@ -83,6 +85,7 @@ export function Composer({ space, placeholder, autoFocus, onPosted }: ComposerPr
   const [uploads, setUploads] = useState<Array<{ name: string; size: number }>>([])
   const [pendingSecrets, setPendingSecrets] = useState<StagedSecret[]>([])
   const [secretOpen, setSecretOpen] = useState(false)
+  const [mailOpen, setMailOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null)
@@ -186,6 +189,11 @@ export function Composer({ space, placeholder, autoFocus, onPosted }: ComposerPr
     } else {
       const command = commandOptions[index]
       if (!command) return
+      if (command.name === 'mail') {
+        replaceRange(suggestion.start, suggestion.end, '')
+        setMailOpen(true)
+        return
+      }
       replaceRange(suggestion.start, suggestion.end, command.insert)
     }
   }
@@ -578,6 +586,12 @@ export function Composer({ space, placeholder, autoFocus, onPosted }: ComposerPr
         space={space}
         onClose={() => setSecretOpen(false)}
         onStaged={(secret) => setPendingSecrets((items) => [...items, secret])}
+      />
+      <MailComposerDialog
+        open={mailOpen}
+        space={space}
+        onClose={() => setMailOpen(false)}
+        onSent={() => void queryClient.invalidateQueries({ queryKey: ['posts'] })}
       />
     </div>
   )

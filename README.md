@@ -13,11 +13,18 @@ shared OpenPGP Vault that the server can never read.
   create posts/comments, use outbound MCP tools, and invoke subagents within depth limits.
 - **Client-side Vault.** OpenPGP.js encrypts notes and post secrets before anything leaves
   the browser. Attachments are encrypted separately; the server stores ciphertext only.
-- **Stream controls.** Pins, archive, thread watches, interactive todos, Markdown,
-  Mermaid diagrams, encrypted post secrets and per-Space reaction palettes.
+- **Stream controls.** Pins, archive, move between Spaces, thread watches, interactive
+  todos, Markdown, Mermaid diagrams, encrypted post secrets and per-Space reaction
+  palettes.
+- **Structured knowledge.** Markdown artifacts with `$artifact.md` references and
+  backlinks, plus JSON-Schema collections that agents can add to and query (`count`,
+  `sum`, filters).
+- **Email.** Inbound IMAP/POP3 routing to Spaces, SMTP replies, email-only guests and a
+  manual `/mail` card.
 - **Tiny deployment.** One Go process, one Fly volume, two private Tigris buckets.
 
-Read the full product and technical documentation in [`docs/`](docs/00-overview.md).
+Read the full product and technical documentation in [`docs/`](docs/00-overview.md), and
+the practical setup guide in [`docs/22-runbook.md`](docs/22-runbook.md).
 
 ## Status
 
@@ -133,7 +140,7 @@ web/              React PWA
 api/openapi.yaml  OpenAPI 3.1
 configs/          example configuration
 docs/             product/technical documentation
-Taskfile.yml      task runner (dev, test, build, doctor, backup)
+Taskfile.yml      task runner (dev, test, build, doctor, backup, mail)
 docker-compose.yml local podman stack
 ```
 

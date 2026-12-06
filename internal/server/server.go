@@ -257,6 +257,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/diagnostics/litestream", s.handleDiagnosticsLitestream)
 	mux.HandleFunc("GET /api/v1/admin/mail", s.handleMailStatus)
 	mux.HandleFunc("POST /api/v1/admin/mail/test", s.handleMailTest)
+	mux.HandleFunc("POST /api/v1/mail/send", s.handleSendMail)
 	mux.HandleFunc("GET /api/v1/admin/mail/quarantine", s.handleMailQuarantine)
 	mux.HandleFunc("POST /api/v1/admin/mail/quarantine/{id}/retry", s.handleMailQuarantineRetry)
 	mux.HandleFunc("POST /api/v1/admin/mail/quarantine/{id}/discard", s.handleMailQuarantineDiscard)

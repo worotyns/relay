@@ -569,7 +569,7 @@ function TokensSection() {
           <div className="field">
             <label>Scopes</label>
             <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1">
-              {['posts:read', 'posts:write', 'comments:read', 'comments:write', 'spaces:read', 'agents:invoke', 'vault:metadata', 'media:write', 'artifacts:read', 'artifacts:write', 'collections:read', 'collections:write'].map((scope) => (
+              {['posts:read', 'posts:write', 'comments:read', 'comments:write', 'spaces:read', 'agents:invoke', 'vault:metadata', 'media:write', 'artifacts:read', 'artifacts:write', 'collections:read', 'collections:write', 'mail:send'].map((scope) => (
                 <label key={scope} className="checkbox-row m-0">
                   <input
                     type="checkbox"

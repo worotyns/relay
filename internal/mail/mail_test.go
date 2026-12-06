@@ -591,3 +591,37 @@ func between(s, open, close string) string {
 	}
 	return rest[:j]
 }
+
+func TestManualSendQueuesCcAndBccWithoutLeakingBcc(t *testing.T) {
+	h := setup(t)
+	h.cfg.Mail.Outbound.ManualSend = true
+	ids, err := h.svc.SendManual(context.Background(), ManualMessage{
+		User: h.admin, Space: h.space,
+		To:      []string{"to@example.com"},
+		Cc:      []string{"cc@example.com"},
+		Bcc:     []string{"bcc@example.com"},
+		Subject: "Hello",
+		Body:    "Body text",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 3 {
+		t.Fatalf("expected 3 outbox rows, got %d", len(ids))
+	}
+	if _, err := h.svc.SendOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.sender.sent) != 3 {
+		t.Fatalf("expected 3 sends, got %d", len(h.sender.sent))
+	}
+	for _, sent := range h.sender.sent {
+		raw := string(sent.raw)
+		if strings.Contains(strings.ToLower(raw), "auto-submitted") {
+			t.Fatal("manual mail must not be marked auto-generated")
+		}
+		if strings.Contains(strings.ToLower(raw), "bcc:") {
+			t.Fatal("bcc header leaked")
+		}
+	}
+}

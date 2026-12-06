@@ -115,6 +115,16 @@ tasks:
     cmds:
       - go run ./cmd/relay backup
 
+  mail:test:
+    desc: Test the configured IMAP/POP3 connection
+    cmds:
+      - go run ./cmd/relay mail test
+
+  mail:poll:
+    desc: Poll the configured inbox once
+    cmds:
+      - go run ./cmd/relay mail poll-once
+
   docker:
     desc: Build the container image with podman
     cmds:

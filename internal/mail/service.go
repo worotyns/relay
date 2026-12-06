@@ -97,6 +97,11 @@ func New(d Deps) *Service {
 // Enabled reports whether inbound mail is configured.
 func (s *Service) Enabled() bool { return s != nil && s.cfg.Mail.Enabled }
 
+// ManualEnabled reports whether users may send email from Relay.
+func (s *Service) ManualEnabled() bool {
+	return s != nil && s.cfg.Mail.Enabled && s.cfg.Mail.Outbound.Enabled && s.cfg.Mail.Outbound.ManualSend
+}
+
 // PollOnce fetches and processes all currently visible messages.
 func (s *Service) PollOnce(ctx context.Context) (PollResult, error) {
 	var res PollResult

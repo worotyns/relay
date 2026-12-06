@@ -274,8 +274,10 @@ func buildRawMessage(from, to, subject, replyTo string, headers map[string]strin
 	writeHeader("Subject", encodeSubject(subject))
 	writeHeader("Date", time.Now().UTC().Format(time.RFC1123Z))
 	writeHeader("MIME-Version", "1.0")
-	writeHeader("Auto-Submitted", "auto-generated")
-	writeHeader("Precedence", "bulk")
+	if headers["X-Relay-Manual"] != "1" {
+		writeHeader("Auto-Submitted", "auto-generated")
+		writeHeader("Precedence", "bulk")
+	}
 	writeHeader("Reply-To", replyTo)
 	for key, value := range headers {
 		switch strings.ToLower(key) {
