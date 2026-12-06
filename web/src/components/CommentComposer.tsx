@@ -19,6 +19,8 @@ interface CommentComposerProps {
   onPosted?: () => void
   autoFocus?: boolean
   focusSignal?: number
+  /** Align with full-bleed post rows on the thread page. */
+  bleed?: boolean
 }
 
 type SuggestionKind = 'mention' | 'artifact' | 'collection'
@@ -63,6 +65,7 @@ export function CommentComposer({
   onPosted,
   autoFocus,
   focusSignal,
+  bleed,
 }: CommentComposerProps) {
   const queryClient = useQueryClient()
   const [content, setContent] = useState('')
@@ -261,7 +264,7 @@ export function CommentComposer({
   }
 
   return (
-    <div className="composer mt-3">
+    <div className={cn('composer mt-3', bleed && 'composer-bleed')}>
       {target && (
         <div className="reply-target">
           <span>

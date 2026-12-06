@@ -6,6 +6,19 @@ import type { AgentRun, AgentRunEvent } from '../lib/types'
 import { absoluteTime, cn, formatCost, formatDuration } from '../lib/utils'
 import { Dialog } from './Dialog'
 
+function eventDetail(event: AgentRunEvent): string | null {
+  if (!event.payload || typeof event.payload !== 'object') return null
+  const payload = event.payload as Record<string, unknown>
+  if (typeof payload.message === 'string' && payload.message) return payload.message
+  if (typeof payload.note === 'string' && payload.note) return payload.note
+  if (typeof payload.tool === 'string') {
+    const outcome = payload.ok === true ? 'ok' : 'failed'
+    const code = typeof payload.error_code === 'string' && payload.error_code ? ` · ${payload.error_code}` : ''
+    return `${payload.tool} · ${outcome}${code}`
+  }
+  return null
+}
+
 interface AgentRunDialogProps {
   runId: string | null
   onClose: () => void
@@ -92,12 +105,29 @@ export function AgentRunDialog({ runId, onClose }: AgentRunDialogProps) {
               <div className="text-[11px] text-faint">No recorded steps.</div>
             ) : (
               <div className="max-h-56 overflow-auto">
-                {events.map((event) => (
-                  <div key={event.id} className="flex items-center justify-between gap-3 border-t border-border/60 py-1 text-[11px]">
-                    <span className="text-muted">{event.type}</span>
-                    <span className="text-faint">{absoluteTime(event.created_at)}</span>
-                  </div>
-                ))}
+                {events.map((event) => {
+                  const detail = eventDetail(event)
+                  return (
+                    <div key={event.id} className="border-t border-border/60 py-1.5 text-[11px]">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className={cn('text-muted', event.type === 'error' && 'text-red')}>
+                          {event.type}
+                        </span>
+                        <span className="text-faint">{absoluteTime(event.created_at)}</span>
+                      </div>
+                      {detail && (
+                        <div
+                          className={cn(
+                            'mt-0.5 break-words text-[10.5px]',
+                            event.type === 'error' ? 'text-red' : 'text-faint',
+                          )}
+                        >
+                          {detail}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             )}
           </div>

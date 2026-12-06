@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App } from './app/App'
 import { ApiError } from './lib/api'
 import { registerServiceWorker } from './lib/pwa'
+import { initTheme } from './lib/theme'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,6 +29,7 @@ const queryClient = new QueryClient({
   },
 })
 
+initTheme()
 registerServiceWorker()
 
 createRoot(document.getElementById('root')!).render(

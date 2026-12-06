@@ -75,6 +75,18 @@ describe('artifact references', () => {
   })
 })
 
+describe('Markdown structure', () => {
+  it('renders heading levels and blockquotes as semantic elements', () => {
+    const { container } = render(
+      <Markdown>{'# One\n\n## Two\n\n### Three\n\n> quoted'}</Markdown>,
+    )
+    expect(container.querySelector('h1')?.textContent).toBe('One')
+    expect(container.querySelector('h2')?.textContent).toBe('Two')
+    expect(container.querySelector('h3')?.textContent).toBe('Three')
+    expect(container.querySelector('blockquote')?.textContent).toContain('quoted')
+  })
+})
+
 describe('Markdown extras', () => {
   it('renders task checkboxes and calls the toggle callback with their index', async () => {
     const calls: number[] = []

@@ -410,6 +410,43 @@ func (s *Server) handleToggleTask(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
+func (s *Server) handleToggleCommentTask(w http.ResponseWriter, r *http.Request) {
+	u := s.requireUser(w, r)
+	if u == nil {
+		return
+	}
+	if !s.requireScope(w, r, "comments:write") {
+		return
+	}
+	index, err := strconv.Atoi(r.PathValue("index"))
+	if err != nil || index < 0 || index > 500 {
+		writeError(w, r, http.StatusBadRequest, "validation_failed", "Invalid task index.")
+		return
+	}
+	comment, err := s.store.GetComment(r.Context(), r.PathValue("id"), u.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	post, err := s.store.GetPost(r.Context(), comment.PostID, u.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	sp, _, ok := s.spaceFor(w, r, post.Space.Slug, false)
+	if !ok {
+		return
+	}
+	isAdmin := u.IsInstanceAdmin || sp.Role == "admin"
+	updated, err := s.store.ToggleCommentTask(r.Context(), comment.ID, u.ID, isAdmin, index)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	_, _ = s.events.Emit(r.Context(), "comment.updated", sp.ID, u.ID, updated)
+	writeJSON(w, http.StatusOK, updated)
+}
+
 func (s *Server) handleGetPost(w http.ResponseWriter, r *http.Request) {
 	u := s.requireUser(w, r)
 	if u == nil {

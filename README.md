@@ -8,6 +8,7 @@ shared OpenPGP Vault that the server can never read.
 
 - **No sidebar.** The stream is the application; navigation is a command palette.
 - **Keyboard-first.** `Cmd/Ctrl+K`, `J/K`, `R`, `N`, `/`, `?`.
+- **Light or dark.** System-following theme by default; switch in `Cmd/Ctrl+K`.
 - **One instance, many Spaces.** One SQLite database, shared visibility, role overrides.
 - **Agents are participants.** Mention an agent; a durable SQLite job runs it. Agents can
   create posts/comments, use outbound MCP tools, and invoke subagents within depth limits.

@@ -4,7 +4,25 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#282A36" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
+    <script>
+      // Apply the stored theme before first paint to avoid a dark flash.
+      (function () {
+        try {
+          var mode = localStorage.getItem('relay.theme') || 'system'
+          if (mode !== 'light' && mode !== 'dark') mode = 'system'
+          var light =
+            mode === 'light' ||
+            (mode === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches)
+          document.documentElement.dataset.theme = light ? 'light' : 'dark'
+          document.documentElement.dataset.themeMode = mode
+          var scheme = document.querySelector('meta[name="color-scheme"]')
+          if (scheme) scheme.setAttribute('content', light ? 'light dark' : 'dark light')
+          var color = document.querySelector('meta[name="theme-color"]')
+          if (color) color.setAttribute('content', light ? '#F5F5F8' : '#282A36')
+        } catch (e) {}
+      })()
+    </script>
     <meta name="description" content="Relay — one stream, many Spaces, humans and agents." />
     <link rel="icon" href="/icons/icon-192.png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />

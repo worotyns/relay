@@ -202,6 +202,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/posts/{id}/watch", s.handleWatchPost)
 	mux.HandleFunc("DELETE /api/v1/posts/{id}/watch", s.handleUnwatchPost)
 	mux.HandleFunc("POST /api/v1/posts/{id}/tasks/{index}/toggle", s.handleToggleTask)
+	mux.HandleFunc("POST /api/v1/comments/{id}/tasks/{index}/toggle", s.handleToggleCommentTask)
 	mux.HandleFunc("POST /api/v1/posts/{id}/attachments", s.handleAttachPostMedia)
 	mux.HandleFunc("DELETE /api/v1/posts/{id}/attachments/{attachment_id}", s.handleDetachPostMedia)
 	mux.HandleFunc("POST /api/v1/posts/{id}/secrets", s.handleCreateSecret)

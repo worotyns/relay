@@ -412,7 +412,7 @@ export function Composer({ space, placeholder, autoFocus, onPosted }: ComposerPr
   const overLimit = totalCount > MAX_CHARS
 
   return (
-    <div className="composer">
+    <div className="composer composer-bleed">
       <label htmlFor={`composer-${space.slug}`} className="sr-only">
         New post in {space.name}
       </label>

@@ -1974,7 +1974,25 @@ hr {
 }
 
 .inline-thread .comment {
+  margin: 0;
   padding: 5px 0;
+}
+
+/* Nested replies sit behind an 18px rail. Their separators must start at the
+   rail, not 18px to the right of it, or the thread reads as broken boxes. */
+.comment-replies > .comment {
+  position: relative;
+  border-top: 0;
+}
+
+.comment-replies > .comment::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -18px;
+  right: 0;
+  border-top: 1px solid var(--border);
+  pointer-events: none;
 }
 
 .inline-thread .comment-body {
@@ -2904,4 +2922,261 @@ hr {
 .collection-ref:hover {
   border-color: var(--green);
   text-decoration: none;
+}
+
+/* ---------- shared Markdown rhythm ---------- */
+
+/* Tailwind's preflight removes heading/list margins, so stream prose needs its
+   own compact hierarchy. Sizes stay close to body text; weight and spacing do
+   the work. */
+.markdown {
+  line-height: 1.6;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown p {
+  margin: 0 0 0.6em;
+}
+
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4,
+.markdown h5,
+.markdown h6 {
+  margin: 1.05em 0 0.38em;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--fg);
+}
+
+.markdown h1 {
+  font-size: 1.24em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--border);
+}
+
+.markdown h2 {
+  font-size: 1.14em;
+}
+
+.markdown h3 {
+  font-size: 1.06em;
+}
+
+.markdown h4 {
+  font-size: 1em;
+}
+
+.markdown h5 {
+  font-size: 0.94em;
+  color: var(--fg-muted);
+}
+
+.markdown h6 {
+  font-size: 0.88em;
+  color: var(--fg-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.markdown strong {
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.markdown em {
+  color: color-mix(in srgb, var(--fg) 85%, var(--fg-muted));
+}
+
+.markdown del {
+  color: var(--fg-faint);
+}
+
+.markdown blockquote {
+  margin: 0.65em 0;
+  padding: 0.45em 0.75em 0.45em 0.85em;
+  border-left: 3px solid color-mix(in srgb, var(--purple) 65%, var(--border));
+  border-radius: 0 4px 4px 0;
+  background: color-mix(in srgb, var(--purple) 6%, transparent);
+  color: var(--fg-muted);
+}
+
+.markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown ul,
+.markdown ol {
+  margin: 0.45em 0 0.7em;
+  padding-left: 1.4em;
+}
+
+.markdown ul {
+  list-style: disc;
+}
+
+.markdown ol {
+  list-style: decimal;
+}
+
+.markdown li {
+  margin: 0.15em 0;
+}
+
+.markdown li::marker {
+  color: color-mix(in srgb, var(--purple) 70%, var(--fg-muted));
+}
+
+.markdown li > p {
+  margin: 0 0 0.25em;
+}
+
+.markdown li:has(> input[type='checkbox']) {
+  list-style: none;
+  margin-left: -1.15em;
+}
+
+.markdown table {
+  display: block;
+  max-width: 100%;
+  margin: 0.7em 0;
+  border-collapse: collapse;
+  overflow-x: auto;
+  font-size: 0.92em;
+}
+
+.markdown th,
+.markdown td {
+  border: 1px solid var(--border);
+  padding: 4px 9px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.markdown th {
+  background: var(--bg);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.markdown tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--bg) 45%, transparent);
+}
+
+.markdown :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  padding: 0.08em 0.35em;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--yellow);
+}
+
+.markdown a {
+  color: var(--cyan);
+  text-underline-offset: 2px;
+}
+
+.markdown a:hover {
+  text-decoration: underline;
+}
+
+.markdown hr {
+  margin: 1.1em 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.markdown mark {
+  padding: 0 0.2em;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--yellow) 28%, transparent);
+  color: var(--fg);
+}
+
+.markdown details {
+  margin: 0.6em 0;
+  padding: 0.4em 0.7em;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+}
+
+.markdown summary {
+  cursor: pointer;
+  color: var(--fg-muted);
+  font-weight: 600;
+}
+
+.post-run-reason {
+  max-width: min(55ch, 62vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--red);
+}
+
+/* Stream rows bleed 8px past the content column; the matching composer does
+   the same so its box and the separator below share one edge. */
+.composer-bleed {
+  margin-left: -8px;
+  margin-right: -8px;
+}
+
+@media (max-width: 767px) {
+  .composer-bleed {
+    margin-left: -8px;
+    margin-right: -8px;
+  }
+}
+
+/* ---------- light theme ---------- */
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f5f8;
+  --bg-elev: #ffffff;
+  --bg-hover: #e9e9f2;
+  --fg: #21222c;
+  --fg-muted: #4b4d5c;
+  --fg-faint: #6f7183;
+  --purple: #6d4fb3;
+  --green: #157a4a;
+  --cyan: #0b6e8a;
+  --pink: #ad2a6b;
+  --red: #bd2f2f;
+  --yellow: #7d5a00;
+  --border: #d5d5e0;
+
+  --color-bg: #f5f5f8;
+  --color-elev: #ffffff;
+  --color-hover: #e9e9f2;
+  --color-fg: #21222c;
+  --color-muted: #4b4d5c;
+  --color-faint: #6f7183;
+  --color-purple: #6d4fb3;
+  --color-green: #157a4a;
+  --color-cyan: #0b6e8a;
+  --color-pink: #ad2a6b;
+  --color-red: #bd2f2f;
+  --color-yellow: #7d5a00;
+  --color-border: #d5d5e0;
+}
+
+:root[data-theme="light"] .dialog-overlay {
+  background: color-mix(in srgb, #2b2d3a 42%, transparent);
+}
+
+:root[data-theme="light"] .post-run-reason {
+  color: var(--red);
 }

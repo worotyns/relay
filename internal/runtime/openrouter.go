@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math/rand"
 	"net/http"
@@ -214,7 +215,8 @@ func (c *OpenRouterClient) Complete(ctx context.Context, req *ChatRequest) (*Cha
 				return nil, &ProviderError{Code: "provider_response", Message: "The model provider returned an invalid response."}
 			}
 			if parsed.Error != nil {
-				return nil, &ProviderError{Code: "provider_error", Message: "The model provider rejected the request."}
+				return nil, &ProviderError{Code: "provider_error",
+					Message: withProviderDetail("The model provider rejected the request.", parsed.Error.Message)}
 			}
 			if len(parsed.Choices) == 0 {
 				return nil, &ProviderError{Code: "provider_empty_response", Message: "The model provider returned no choices."}
@@ -227,19 +229,24 @@ func (c *OpenRouterClient) Complete(ctx context.Context, req *ChatRequest) (*Cha
 		}
 
 		lower := strings.ToLower(string(raw))
+		detail := providerDetail(raw)
 		if resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity {
 			if strings.Contains(lower, "tool") || strings.Contains(lower, "function call") {
 				return nil, ErrToolsUnsupported
 			}
-			return nil, &ProviderError{Code: "provider_rejected", Message: "The model provider rejected the request.", Status: resp.StatusCode}
+			return nil, &ProviderError{Code: "provider_rejected",
+				Message: withProviderDetail(fmt.Sprintf("The model provider rejected the request (HTTP %d).", resp.StatusCode), detail),
+				Status:  resp.StatusCode}
 		}
 		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			return nil, &ProviderError{Code: "provider_auth", Message: "The model provider rejected the credentials.", Status: resp.StatusCode}
+			return nil, &ProviderError{Code: "provider_auth",
+				Message: withProviderDetail(fmt.Sprintf("The model provider rejected the credentials (HTTP %d).", resp.StatusCode), detail),
+				Status:  resp.StatusCode}
 		}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 			lastErr = &ProviderError{
 				Code:      "provider_unavailable",
-				Message:   "The model provider is temporarily unavailable.",
+				Message:   withProviderDetail(fmt.Sprintf("The model provider is temporarily unavailable (HTTP %d).", resp.StatusCode), detail),
 				Status:    resp.StatusCode,
 				Retryable: true,
 			}
@@ -248,12 +255,46 @@ func (c *OpenRouterClient) Complete(ctx context.Context, req *ChatRequest) (*Cha
 			}
 			return nil, lastErr
 		}
-		return nil, &ProviderError{Code: "provider_error", Message: "The model provider returned an error.", Status: resp.StatusCode}
+		return nil, &ProviderError{Code: "provider_error",
+			Message: withProviderDetail(fmt.Sprintf("The model provider returned an error (HTTP %d).", resp.StatusCode), detail),
+			Status:  resp.StatusCode}
 	}
 	if lastErr == nil {
 		lastErr = &ProviderError{Code: "provider_unavailable", Message: "The model provider is temporarily unavailable."}
 	}
 	return nil, lastErr
+}
+
+// providerDetail extracts the provider's own error message (for example
+// "model not found" or "insufficient credits"). It is data from the provider,
+// collapsed to one line and truncated, never a raw request or response dump.
+func providerDetail(raw []byte) string {
+	var parsed struct {
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil || parsed.Error == nil {
+		return ""
+	}
+	return sanitizeProviderText(parsed.Error.Message)
+}
+
+func withProviderDetail(base, detail string) string {
+	detail = sanitizeProviderText(detail)
+	if detail == "" {
+		return base
+	}
+	return base + " " + detail
+}
+
+func sanitizeProviderText(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	r := []rune(s)
+	if len(r) > 200 {
+		return string(r[:200]) + "…"
+	}
+	return s
 }
 
 func backoff(attempt int) time.Duration {

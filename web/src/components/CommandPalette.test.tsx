@@ -47,6 +47,7 @@ describe('command palette', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(screen.getByText('All Activity')).toBeInTheDocument()
     expect(screen.getByText('Settings')).toBeInTheDocument()
+    expect(screen.getByText('Theme: System')).toBeInTheDocument()
   })
 
   it('filters commands as you type', async () => {

@@ -130,8 +130,9 @@ SSE `post.created`/`comment.created` plus `agent.completed`.
 `queued → running → (waiting_for_tool) → completed | failed | cancelled`
 
 Each transition writes `agent_run_events` and an SSE event at start/end. A failed run
-posts nothing by default; the triggering thread shows a compact `agent failed` status
-on the agent's run chip (no error spam).
+posts nothing by default; the agent's run chip shows `failed` plus the sanitized reason
+(provider status and message, e.g. `HTTP 401 …`), and the run dialog lists the error and
+tool events. No raw request or response payload is stored.
 
 ## Agent management API
 

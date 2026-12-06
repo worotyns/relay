@@ -201,6 +201,7 @@ export function ThreadPage() {
               spaceSlug={slug}
               target={target}
               mentionAuthor={thread.post.author.user_type === 'agent' ? thread.post.author.username : undefined}
+              bleed
               onClearTarget={() => {
                 setTarget(null)
                 setComposerOpen(false)

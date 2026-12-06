@@ -102,6 +102,47 @@ func (s *Store) TogglePostTask(ctx context.Context, postID, actorID string, isAd
 	if authorID != actorID && !isAdmin {
 		return nil, ErrForbidden
 	}
+	next, err := toggleTaskContent(content, index)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE posts SET content = ?, updated_at = ? WHERE id = ?`,
+		next, Now(), postID); err != nil {
+		return nil, err
+	}
+	return s.GetPost(ctx, postID, actorID)
+}
+
+// ToggleCommentTask flips the Nth GitHub-style task item in a comment.
+func (s *Store) ToggleCommentTask(ctx context.Context, commentID, actorID string, isAdmin bool, index int) (*Comment, error) {
+	var content, authorID string
+	var deleted sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT content,author_id,deleted_at FROM comments WHERE id = ?`,
+		commentID).Scan(&content, &authorID, &deleted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if deleted.Valid {
+		return nil, ErrNotFound
+	}
+	if authorID != actorID && !isAdmin {
+		return nil, ErrForbidden
+	}
+	next, err := toggleTaskContent(content, index)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE comments SET content = ?, updated_at = ? WHERE id = ?`,
+		next, Now(), commentID); err != nil {
+		return nil, err
+	}
+	return s.GetComment(ctx, commentID, actorID)
+}
+
+func toggleTaskContent(content string, index int) (string, error) {
 	lines := strings.Split(content, "\n")
 	seen := 0
 	toggled := false
@@ -122,13 +163,9 @@ func (s *Store) TogglePostTask(ctx context.Context, postID, actorID string, isAd
 		seen++
 	}
 	if !toggled {
-		return nil, invalid("task item %d not found", index)
+		return "", invalid("task item %d not found", index)
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE posts SET content = ?, updated_at = ? WHERE id = ?`,
-		strings.Join(lines, "\n"), Now(), postID); err != nil {
-		return nil, err
-	}
-	return s.GetPost(ctx, postID, actorID)
+	return strings.Join(lines, "\n"), nil
 }
 
 // WatchPost subscribes a user to replies on a thread.

@@ -22,7 +22,7 @@ interface CommentItemProps {
 }
 
 export function CommentItem({ comment, postId, parent, depth = 0, spaceSlug, onReply }: CommentItemProps) {
-  const { user } = useAuth()
+  const { user, spaces } = useAuth()
   const queryClient = useQueryClient()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -31,7 +31,21 @@ export function CommentItem({ comment, postId, parent, depth = 0, spaceSlug, onR
   const isAgent = comment.author.user_type === 'agent'
   const isGuest = comment.author.user_type === 'guest'
   const deleted = Boolean(comment.deleted_at)
+  const isSpaceAdmin = Boolean(spaces.find((s) => s.slug === spaceSlug)?.role === 'admin')
   const canModify = Boolean(user && (comment.author.id === user.id || user.is_instance_admin))
+  const canToggleTask = Boolean(user && (canModify || isSpaceAdmin))
+
+  const toggleTask = async (index: number) => {
+    if (!canToggleTask) return
+    setError(null)
+    try {
+      await api.post(`/comments/${comment.id}/tasks/${index}/toggle`)
+      await queryClient.invalidateQueries({ queryKey: ['thread', postId] })
+      await queryClient.invalidateQueries({ queryKey: ['posts'] })
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
 
   const remove = async () => {
     setBusy(true)
@@ -101,6 +115,7 @@ export function CommentItem({ comment, postId, parent, depth = 0, spaceSlug, onR
             artifacts={comment.artifacts}
             collections={comment.collections}
             spaceSlug={spaceSlug}
+            onToggleTask={canToggleTask ? (index) => void toggleTask(index) : undefined}
           >
             {comment.content}
           </Markdown>

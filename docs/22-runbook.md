@@ -306,7 +306,13 @@ It queues SMTP and creates an email card post in the current Space:
 - Outbox is at-least-once; crashes can resend. No bounce processing yet.
 - Mail policy is instance-wide, not per-Space.
 
-## 11. PWA / notifications
+## 11. Theme
+
+`Cmd/Ctrl+K` → **Appearance** → Theme: **System** (default), **Light** or **Dark**. The
+preference is stored in `localStorage` and System follows the OS; Mermaid diagrams and
+meta theme-color update with it.
+
+## 12. PWA / notifications
 
 - Install via browser menu or the palette **Install Relay**.
 - Offline: cached timeline snapshot, local drafts, queued posts; reconnect flushes the
@@ -315,7 +321,7 @@ It queues SMTP and creates an email card post in the current Space:
   “Add to Home Screen” first.
 - VAPID keys are required for real push; leave empty to disable.
 
-## 12. Test checklist
+## 13. Test checklist
 
 Automated:
 
@@ -342,7 +348,7 @@ Manual smoke:
 9. Install PWA; go offline; draft/queue; reconnect.
 10. MCP: `initialize` and `tools/list` with a scoped bearer token.
 
-## 13. Fly.io deployment
+## 14. Fly.io deployment
 
 See [`11-deployment.md`](11-deployment.md) for the full walkthrough. Minimal:
 
@@ -367,7 +373,7 @@ Keep one machine. 256 MB is the baseline; use 512 MB for heavier agent use.
 Test `/healthz`, `/readyz`, a real magic link, uploads, a restore to a temp database, and
 an IMAP poll. Litestream restore must be verified independently before trusting it.
 
-## 14. Troubleshooting
+## 15. Troubleshooting
 
 | Symptom | Check |
 |---|---|

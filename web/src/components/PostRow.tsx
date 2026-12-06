@@ -80,6 +80,7 @@ export function PostRow({
   const deleted = Boolean(post.deleted_at)
   const canModify = Boolean(user && (post.author.id === user.id || user.is_instance_admin))
   const run = post.agent_run
+  const failureReason = run?.status === 'failed' ? run.error_message : undefined
 
   const openThread = () => {
     if (deleted) return
@@ -470,6 +471,11 @@ export function PostRow({
         <button type="button" className="post-run" onClick={() => openRun(run.id)}>
           <span className={cn('status-dot', `status-${run.status}`)} />
           <span>{run.status}</span>
+          {failureReason && (
+            <span className="post-run-reason" title={failureReason}>
+              · {failureReason}
+            </span>
+          )}
           <span className="text-border">·</span>
           <span>view run</span>
           {run.duration_ms ? <span className="text-border">·</span> : null}

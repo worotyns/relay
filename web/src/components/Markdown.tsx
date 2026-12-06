@@ -8,6 +8,7 @@ import { Check, Copy } from 'lucide-react'
 import { rehypeMentions } from '../lib/mentions'
 import { rehypeArtifactRefs } from '../lib/artifactRefs'
 import { rehypeCollectionRefs } from '../lib/collectionRefs'
+import { useResolvedTheme } from '../lib/theme'
 import type { ArtifactRef, CollectionRef } from '../lib/types'
 
 function CodeBlock({ children }: { children?: ReactNode }) {
@@ -52,6 +53,8 @@ function CodeBlock({ children }: { children?: ReactNode }) {
 function Mermaid({ code }: { code: string }) {
   const [svg, setSvg] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const theme = useResolvedTheme()
+  const light = theme === 'light'
 
   useEffect(() => {
     let alive = true
@@ -67,7 +70,7 @@ function Mermaid({ code }: { code: string }) {
       mermaid.initialize({
         startOnLoad: false,
         securityLevel: 'strict',
-        theme: 'dark',
+        theme: light ? 'default' : 'dark',
         fontFamily: 'JetBrains Mono, monospace',
         flowchart: { useMaxWidth: true, htmlLabels: true },
         sequence: { useMaxWidth: true },
@@ -77,13 +80,21 @@ function Mermaid({ code }: { code: string }) {
         state: { useMaxWidth: true },
         er: { useMaxWidth: true },
         pie: { useMaxWidth: true },
-        themeVariables: {
-          background: '#282A36',
-          primaryColor: '#343746',
-          primaryTextColor: '#F8F8F2',
-          lineColor: '#6272A4',
-          textColor: '#F8F8F2',
-        },
+        themeVariables: light
+          ? {
+              background: '#FFFFFF',
+              primaryColor: '#EDEDF5',
+              primaryTextColor: '#21222C',
+              lineColor: '#8A8D9F',
+              textColor: '#21222C',
+            }
+          : {
+              background: '#282A36',
+              primaryColor: '#343746',
+              primaryTextColor: '#F8F8F2',
+              lineColor: '#6272A4',
+              textColor: '#F8F8F2',
+            },
       })
       const rendered = await mermaid.render(renderId, source)
       if (alive) setSvg(rendered.svg)
@@ -93,7 +104,7 @@ function Mermaid({ code }: { code: string }) {
     return () => {
       alive = false
     }
-  }, [code])
+  }, [code, light])
 
   if (error) {
     return (

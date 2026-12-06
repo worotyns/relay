@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ChevronDown, LogOut, Settings, Shield, Users } from 'lucide-react'
+import { ChevronDown, LogOut } from 'lucide-react'
 import { useAuth } from '../app/AuthContext'
 import { useUI } from '../app/UIContext'
 import { Avatar } from './Avatar'
@@ -13,7 +13,7 @@ function paletteKey(): string {
 
 export function Header() {
   const { user, spaces, logout } = useAuth()
-  const { openPalette, openHelp, openMembers } = useUI()
+  const { openPalette, openHelp } = useUI()
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -21,7 +21,6 @@ export function Header() {
   const current = spaceMatch ? spaces.find((s) => s.slug === spaceMatch[1]) : undefined
   const isAll = location.pathname === '/all'
   const chipLabel = isAll ? 'all activity' : current ? current.slug : 'spaces'
-  const canVault = Boolean(current && (user?.is_instance_admin || current.role === 'admin' || current.role === 'member'))
 
   const signOut = async () => {
     await logout()
@@ -90,37 +89,6 @@ export function Header() {
                   @{user.username}
                   {user.is_instance_admin && <span className="ml-1 text-purple">instance admin</span>}
                 </div>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="menu-item"
-                  onClick={() => navigate('/settings')}
-                >
-                  <Settings size={13} />
-                  Settings
-                </button>
-                {canVault && current && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="menu-item"
-                    onClick={() => navigate(`/s/${current.slug}/vault`)}
-                  >
-                    <Shield size={13} />
-                    Vault · #{current.slug}
-                  </button>
-                )}
-                {(user?.is_instance_admin || current?.role === 'admin') && current && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="menu-item"
-                    onClick={() => openMembers(current.slug)}
-                  >
-                    <Users size={13} />
-                    Manage members
-                  </button>
-                )}
                 <div className="menu-sep" />
                 <button type="button" role="menuitem" className="menu-item danger" onClick={() => void signOut()}>
                   <LogOut size={13} />

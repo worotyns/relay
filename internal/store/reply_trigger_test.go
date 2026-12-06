@@ -95,3 +95,44 @@ func TestReplyToAgentPostTriggersWithoutExplicitMention(t *testing.T) {
 		t.Fatalf("top-level reply did not trigger the post author: %+v", runs)
 	}
 }
+
+func TestToggleCommentTask(t *testing.T) {
+	st, admin, sp := collectionFixture(t)
+	ctx := context.Background()
+
+	post, err := st.CreatePost(ctx, store.CreatePostInput{
+		SpaceID: sp.ID, AuthorID: admin.ID, Content: "Checklist", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	comment, err := st.CreateComment(ctx, store.CreateCommentInput{
+		PostID: post.ID, AuthorID: admin.ID,
+		Content: "- [ ] first\n- [x] second", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := st.ToggleCommentTask(ctx, comment.ID, admin.ID, false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Content != "- [x] first\n- [x] second" {
+		t.Fatalf("first task not toggled: %q", updated.Content)
+	}
+	updated, err = st.ToggleCommentTask(ctx, comment.ID, admin.ID, false, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Content != "- [x] first\n- [ ] second" {
+		t.Fatalf("second task not toggled: %q", updated.Content)
+	}
+
+	other, err := st.CreateUser(ctx, "other@example.com", "other", "Other", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ToggleCommentTask(ctx, comment.ID, other.ID, false, 0); err == nil {
+		t.Fatal("non-author changed the task list")
+	}
+}

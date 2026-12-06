@@ -2,28 +2,39 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Command } from 'cmdk'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
+  Check,
   CornerDownLeft,
   FileText,
   Database,
   Hash,
   Keyboard,
   LogOut,
+  Monitor,
+  Moon,
   Plus,
   Search,
   Settings,
   Shield,
   Smartphone,
   Sparkles,
+  Sun,
   UserCog,
   Users,
 } from 'lucide-react'
 import { useAuth } from '../app/AuthContext'
 import { canInstall, isStandalone, onInstallAvailable, promptInstall } from '../lib/pwa'
 import { getLastSpace } from '../lib/preferences'
+import { setThemeMode, useThemeMode, type ThemeMode } from '../lib/theme'
 import type { Space } from '../lib/types'
 import { Dialog } from './Dialog'
 
 export type PaletteMode = 'root' | 'spaces'
+
+const THEMES: Array<{ mode: ThemeMode; label: string; keywords: string; icon: typeof Sun }> = [
+  { mode: 'system', label: 'Theme: System', keywords: 'auto os default', icon: Monitor },
+  { mode: 'light', label: 'Theme: Light', keywords: 'bright day', icon: Sun },
+  { mode: 'dark', label: 'Theme: Dark', keywords: 'dracula night', icon: Moon },
+]
 
 interface CommandPaletteProps {
   open: boolean
@@ -47,6 +58,7 @@ export function CommandPalette({
   onToast,
 }: CommandPaletteProps) {
   const { spaces, user, logout } = useAuth()
+  const currentTheme = useThemeMode()
   const navigate = useNavigate()
   const location = useLocation()
   const [installable, setInstallable] = useState(canInstall())
@@ -287,6 +299,28 @@ export function CommandPalette({
                     {space.role === 'admin' && <span className="text-[9px] text-purple">admin</span>}
                   </Command.Item>
                 ))}
+              </Command.Group>
+
+              <Command.Group heading="Appearance">
+                {THEMES.map((theme) => {
+                  const Icon = theme.icon
+                  return (
+                    <Command.Item
+                      key={theme.mode}
+                      value={`theme appearance ${theme.mode} ${theme.keywords}`}
+                      onSelect={() =>
+                        run(() => {
+                          setThemeMode(theme.mode)
+                          onToast(`Theme: ${theme.mode}`)
+                        })
+                      }
+                    >
+                      <Icon size={13} className="text-muted" />
+                      <span>{theme.label}</span>
+                      {currentTheme === theme.mode && <Check size={12} className="ml-auto text-green" />}
+                    </Command.Item>
+                  )
+                })}
               </Command.Group>
 
               <Command.Group heading="Account">
