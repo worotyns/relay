@@ -127,8 +127,9 @@ The command prints a one-time login link; it also promotes the user to Instance 
    - an agent run appears on the post (`view run`),
    - Settings → Agents → **runs** shows status/tokens/cost/error,
    - failed runs have **retry**.
-6. Default tools include read, `post.create`, `comment.create`, `agents.invoke`, and the
-   bounded collection tools (`create`, `update`, `add`, `query`). Per-agent defaults live in
+6. Default tools include read, `post.create`, `agents.invoke`, and the bounded collection
+   tools (`create`, `update`, `add`, `query`). Agents do not get `comment.create`; their
+   final assistant message is the single visible reply. Per-agent defaults live in
    Settings → Agents → edit → **Relay permissions**; a Space-level allowlist can narrow
    them further. Mentions inside agent replies never trigger more agents — delegation is
    explicit via `relay.agents.invoke`.
@@ -140,7 +141,7 @@ Researcher) the Exa MCP server when configured; everything remains editable.
 
 | Preset | Use it for | Tools |
 |---|---|---|
-| **Writer** | briefs → publishable Markdown | read, post/comment create, collections query, agent invoke |
+| **Writer** | briefs → publishable Markdown | read, post create, collections query |
 | **Researcher** | web research with sources | Writer tools + `exa_search` MCP |
 | **Operator** | collections, schemas, cost stats | Writer tools + collection create/update/add |
 

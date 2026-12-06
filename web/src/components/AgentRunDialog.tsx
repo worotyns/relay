@@ -10,6 +10,7 @@ function eventDetail(event: AgentRunEvent): string | null {
   if (!event.payload || typeof event.payload !== 'object') return null
   const payload = event.payload as Record<string, unknown>
   if (typeof payload.message === 'string' && payload.message) return payload.message
+  if (typeof payload.content === 'string' && payload.content) return payload.content
   if (typeof payload.note === 'string' && payload.note) return payload.note
   if (typeof payload.tool === 'string') {
     const outcome = payload.ok === true ? 'ok' : 'failed'

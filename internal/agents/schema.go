@@ -160,7 +160,7 @@ func ReadToolNames() []string {
 // allowlist: every read tool plus relay.comment.create.
 func DefaultAgentToolNames() []string {
 	out := ReadToolNames()
-	out = append(out, ToolPostCreate, ToolCommentCreate, ToolAgentsInvoke, ToolCollectionsAdd,
+	out = append(out, ToolPostCreate, ToolAgentsInvoke, ToolCollectionsAdd,
 		ToolCollectionsCreate, ToolCollectionsUpdate)
 	sort.Strings(out)
 	return out

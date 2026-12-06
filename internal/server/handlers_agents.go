@@ -26,6 +26,11 @@ func (s *Server) handleListAgentTools(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]map[string]any, 0)
 	for _, tool := range agents.Definitions() {
+		// Agents publish their final message automatically; the comment tool is
+		// for human/MCP callers only.
+		if tool.Name == agents.ToolCommentCreate {
+			continue
+		}
 		items = append(items, map[string]any{
 			"name": tool.Name, "description": tool.Description, "write": tool.Write,
 		})

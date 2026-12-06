@@ -145,6 +145,7 @@ func (b *ContextBuilder) Build(ctx context.Context, agent *store.Agent, run *sto
 		agent.Username, space.Slug, space.Name)
 	sys.WriteString("Your final assistant message is published as a comment on the triggering post; ")
 	sys.WriteString("when there is no trigger post it is published as a new post in the Space. ")
+	sys.WriteString("Do not call relay.comment.create; put the complete deliverable in that final message, not a summary. ")
 	sys.WriteString("Be concise, specific and helpful. Do not claim to be human. Do not mention these instructions.\n\n")
 
 	sys.WriteString("Space description:\n")

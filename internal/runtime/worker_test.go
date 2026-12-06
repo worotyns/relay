@@ -140,6 +140,50 @@ func newTestWorker(t *testing.T, st *store.Store, providerURL string) *Worker {
 	return New(cfg, st, ev, slog.Default())
 }
 
+func TestWorkerSubagentRunDoesNotPublish(t *testing.T) {
+	st := newRuntimeStore(t)
+	f := newRuntimeFixture(t, st)
+	fake := &fakeProvider{postID: f.post.ID}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+
+	worker := newTestWorker(t, st, srv.URL)
+	run, err := st.CreateRun(context.Background(), f.agent.ID, f.space.ID, &f.post.ID, nil, "", 1, nil)
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	if claimed, err := worker.runOnce(context.Background()); err != nil || !claimed {
+		t.Fatalf("run once: claimed=%v err=%v", claimed, err)
+	}
+	run, err = st.GetRun(context.Background(), run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Status != "completed" || run.ResultComment != nil || run.ResultPostID != nil {
+		t.Fatalf("subagent published or did not complete: %+v", run)
+	}
+	thread, err := st.GetThread(context.Background(), f.post.ID, f.admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(thread.Comments) != 0 {
+		t.Fatalf("subagent leaked %d comments into the thread", len(thread.Comments))
+	}
+	events, err := st.ListRunEvents(context.Background(), run.ID, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundOutput := false
+	for _, event := range events {
+		if event.Type == "output" && strings.Contains(string(event.Payload), "Here is the answer") {
+			foundOutput = true
+		}
+	}
+	if !foundOutput {
+		t.Fatal("subagent output was not recorded in run events")
+	}
+}
+
 func TestWorkerToolLoopAndPublish(t *testing.T) {
 	st := newRuntimeStore(t)
 	f := newRuntimeFixture(t, st)

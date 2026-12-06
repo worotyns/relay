@@ -16,13 +16,11 @@ const READ_TOOLS = [
   'relay.timeline.list',
   'relay.post.get',
   'relay.post.create',
-  'relay.comment.create',
   'relay.comments.list',
   'relay.spaces.list',
   'relay.spaces.get',
   'relay.mentions.list',
   'relay.agents.list',
-  'relay.agents.invoke',
   'relay.artifacts.list',
   'relay.artifacts.get',
   'relay.collections.list',
@@ -47,7 +45,6 @@ Rules:
 - Never fabricate statistics, quotes, sources or product claims. Mark assumptions explicitly.
 - Structure: strong title, short intro, concrete sections, examples, clear takeaway. Match the language of the request.
 - Use relay.collections.query for structured facts; %collection names are clickable references.
-- Delegate fact-checking to @researcher with relay.agents.invoke when available, then incorporate the result.
 - Your final message is published as a comment on the triggering post unless a new post is explicitly requested.`,
   },
   {
@@ -67,7 +64,7 @@ Rules:
 - Separate findings, interpretation and open questions. Never invent a source.
 - Use relay.timeline.list, relay.post.get and relay.comments.list to see what the team already knows. Use $artifact.md for background and %collection for structured data.
 - Return a compact brief; do not write final marketing copy unless explicitly asked.
-- Delegate drafting to @writer with relay.agents.invoke when the user wants a finished piece.`,
+`,
   },
   {
     id: 'operator',
@@ -78,6 +75,7 @@ Rules:
     model: '',
     tools: [
       ...READ_TOOLS,
+      'relay.agents.invoke',
       'relay.collections.create',
       'relay.collections.update',
       'relay.collections.add',

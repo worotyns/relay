@@ -174,15 +174,16 @@ func TestDefaultAllowlistAndWriteDenial(t *testing.T) {
 	reg := NewRegistry(st, nil)
 	ctx := context.Background()
 
-	// Defaults allow reads, post.create and comment.create.
+	// Defaults allow reads and post.create; comments are published from the
+	// final assistant message instead of a tool call.
 	res := reg.Execute(ctx, agentContext(f), ToolTimelineList, json.RawMessage(`{}`))
 	if !res.OK {
 		t.Fatalf("timeline read denied: %+v", res)
 	}
 	res = reg.Execute(ctx, agentContext(f), ToolCommentCreate,
 		json.RawMessage(`{"post_id":"`+f.post.ID+`","content":"hello"}`))
-	if !res.OK {
-		t.Fatalf("comment.create denied by default: %+v", res)
+	if res.OK || res.Error == nil || res.Error.Code != "forbidden" {
+		t.Fatalf("agent comment.create should be unavailable, got %+v", res)
 	}
 
 	res = reg.Execute(ctx, agentContext(f), ToolPostCreate,
@@ -444,10 +445,10 @@ func TestRegistryEventsOnWrite(t *testing.T) {
 	st := newTestStore(t)
 	f := newFixture(t, st, "")
 	reg := NewRegistry(st, events.NewService(st, events.NewHub(), nil))
-	res := reg.Execute(context.Background(), agentContext(f), ToolCommentCreate,
-		json.RawMessage(`{"post_id":"`+f.post.ID+`","content":"evented"}`))
+	res := reg.Execute(context.Background(), agentContext(f), ToolPostCreate,
+		json.RawMessage(`{"space_slug":"general","content":"evented"}`))
 	if !res.OK {
-		t.Fatalf("comment create failed: %+v", res)
+		t.Fatalf("post create failed: %+v", res)
 	}
 }
 

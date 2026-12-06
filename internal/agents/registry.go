@@ -391,6 +391,9 @@ func (r *Registry) postCreate(ctx context.Context, cc CallContext, args map[stri
 }
 
 func (r *Registry) commentCreate(ctx context.Context, cc CallContext, args map[string]any) Result {
+	if cc.IsAgent {
+		return failResult("forbidden", "Agents publish their final message automatically; relay.comment.create is not available to agents.")
+	}
 	postID := strings.TrimSpace(strArg(args, "post_id"))
 	post, err := r.store.GetPost(ctx, postID, cc.ActorID)
 	if err != nil {

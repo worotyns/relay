@@ -14,7 +14,7 @@ describe('agent presets', () => {
       usernames.add(preset.username)
       expect(new Set(preset.tools).size).toBe(preset.tools.length)
       expect(preset.tools).toContain('relay.post.create')
-      expect(preset.tools).toContain('relay.comment.create')
+      expect(preset.tools).not.toContain('relay.comment.create')
     }
   })
 

@@ -462,6 +462,17 @@ func (w *Worker) publish(ctx context.Context, job *store.Job, run *store.AgentRu
 		return
 	}
 
+	// Child runs are internal: keep their output in the run history instead of
+	// posting every delegated answer into the human thread. Only the top-level
+	// run publishes one visible reply.
+	if run.Depth > 0 || run.ParentRunID != nil {
+		w.addEvent(ctx, run.ID, "output", map[string]any{
+			"content": truncateRunes(content, 20000),
+		})
+		w.completeRun(ctx, job, run, agent, "", "", usage)
+		return
+	}
+
 	depth := run.Depth + 1
 	var resultPost, resultComment string
 
@@ -501,6 +512,11 @@ func (w *Worker) publish(ctx context.Context, job *store.Job, run *store.AgentRu
 		w.emit(ctx, "post.created", run.SpaceID, agent.UserID, post)
 	}
 
+	w.completeRun(ctx, job, run, agent, resultPost, resultComment, usage)
+}
+
+func (w *Worker) completeRun(ctx context.Context, job *store.Job, run *store.AgentRun,
+	agent *store.Agent, resultPost, resultComment string, usage runTokenUsage) {
 	if err := w.store.FinishRun(ctx, run.ID, "completed", resultPost, resultComment, "",
 		usage.input, usage.output, usage.cost); err != nil {
 		w.log.Error("finish agent run", "run_id", run.ID, "error", err)
