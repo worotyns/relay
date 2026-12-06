@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Database, FileText, Send, X } from 'lucide-react'
+import { Database, FileText, Mail, Send, X } from 'lucide-react'
 import { api, collectionsApi, errorMessage } from '../lib/api'
 import { artifactReference, detectArtifactToken, filterArtifacts } from '../lib/artifactAutocomplete'
 import { collectionReference, detectCollectionToken, filterCollections } from '../lib/collectionAutocomplete'
 import { SLASH_COMMANDS } from '../lib/slashCommands'
-import type { Artifact, Comment, Member, Page, SpaceAgent } from '../lib/types'
+import type { Artifact, Author, Comment, Member, Page, SpaceAgent } from '../lib/types'
 import { cn } from '../lib/utils'
 import { MailComposerDialog } from './MailComposerDialog'
 
@@ -15,6 +15,9 @@ interface CommentComposerProps {
   postId: string
   spaceSlug: string
   target: Comment | null
+  /** The post author, used to warn when a reply will also be emailed. */
+  postAuthor?: Author
+  postContent?: string
   /** Prefill an @mention when composing a fresh thread reply (agent posts). */
   mentionAuthor?: string
   onClearTarget: () => void
@@ -71,6 +74,8 @@ export function CommentComposer({
   postId,
   spaceSlug,
   target,
+  postAuthor,
+  postContent,
   mentionAuthor,
   onClearTarget,
   onPosted,
@@ -85,6 +90,7 @@ export function CommentComposer({
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null)
   const [active, setActive] = useState(0)
   const [mailOpen, setMailOpen] = useState(false)
+  const [emailPreview, setEmailPreview] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const prefilled = useRef<string | null>(null)
 
@@ -108,6 +114,26 @@ export function CommentComposer({
     queryFn: () => collectionsApi.list(spaceSlug),
     staleTime: 30_000,
   })
+
+  const emailRecipients = useMemo(() => {
+    const seen = new Set<string>()
+    const out: Author[] = []
+    for (const author of [target?.author, postAuthor]) {
+      if (!author || author.user_type !== 'guest' || !author.email || seen.has(author.id)) continue
+      seen.add(author.id)
+      out.push(author)
+    }
+    return out
+  }, [target, postAuthor])
+
+  const emailSubject = useMemo(() => {
+    const line = (postContent ?? '')
+      .trim()
+      .split('\n')[0]
+      .replace(/^#+\s*/, '')
+      .slice(0, 90)
+    return line ? `Re: ${line}` : 'Re:'
+  }, [postContent])
 
   const mentionables = useMemo<Mentionable[]>(() => {
     const seen = new Set<string>()
@@ -298,6 +324,31 @@ export function CommentComposer({
           <button type="button" onClick={onClearTarget} aria-label="Cancel reply target">
             <X size={11} />
           </button>
+        </div>
+      )}
+      {emailRecipients.length > 0 && (
+        <div className="reply-email-banner">
+          <Mail size={11} />
+          <span>
+            This reply will also be emailed to{' '}
+            {emailRecipients.map((author) => `${author.display_name} (${author.email})`).join(', ')}.
+          </span>
+          <button type="button" onClick={() => setEmailPreview((value) => !value)}>
+            {emailPreview ? 'hide preview' : 'preview'}
+          </button>
+        </div>
+      )}
+      {emailRecipients.length > 0 && emailPreview && (
+        <div className="reply-email-preview">
+          <div className="reply-email-meta">
+            <span>
+              <span className="text-faint">to</span> {emailRecipients.map((author) => author.email).join(', ')}
+            </span>
+            <span>
+              <span className="text-faint">subject</span> {emailSubject}
+            </span>
+          </div>
+          <pre className="reply-email-body">{content.trim() || '(write a reply to preview the email body)'}</pre>
         </div>
       )}
       <label htmlFor={`thread-composer-${postId}`} className="sr-only">

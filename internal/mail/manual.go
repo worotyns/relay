@@ -70,6 +70,15 @@ func (s *Service) SendManual(ctx context.Context, in ManualMessage) ([]string, e
 		domain = "relay.local"
 	}
 
+	var threadHeaders map[string]string
+	if in.PostID != nil {
+		var threadComment *store.Comment
+		if in.CommentID != nil {
+			threadComment, _ = s.store.GetComment(ctx, *in.CommentID, "")
+		}
+		threadHeaders = s.threadHeaders(ctx, *in.PostID, threadComment)
+	}
+
 	var ids []string
 	recipients := append(append([]string{}, to...), cc...)
 	recipients = append(recipients, bcc...)
@@ -90,6 +99,9 @@ func (s *Service) SendManual(ctx context.Context, in ManualMessage) ([]string, e
 		}
 		if in.CardID != "" {
 			headers["X-Relay-Mail-Card"] = in.CardID
+		}
+		for key, value := range threadHeaders {
+			headers[key] = value
 		}
 		rawHeaders, _ := json.Marshal(headers)
 		row, err := s.store.EnqueueMailOutbox(ctx, store.MailOutbox{

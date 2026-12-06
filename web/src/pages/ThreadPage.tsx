@@ -199,6 +199,8 @@ export function ThreadPage() {
               postId={postId}
               spaceSlug={slug}
               target={target}
+              postAuthor={thread.post.author}
+              postContent={thread.post.content}
               mentionAuthor={thread.post.author.user_type === 'agent' ? thread.post.author.username : undefined}
               bleed
               onClearTarget={() => {

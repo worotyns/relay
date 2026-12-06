@@ -628,3 +628,54 @@ func TestManualSendQueuesCcAndBccWithoutLeakingBcc(t *testing.T) {
 		}
 	}
 }
+
+func TestNotificationThreadsHeadersAndHidesGuestHandles(t *testing.T) {
+	h := setup(t)
+	ctx := context.Background()
+	post, err := h.store.CreatePost(ctx, store.CreatePostInput{
+		SpaceID: h.space.ID, AuthorID: h.admin.ID, Content: "Propozycja publikowania", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest, err := h.store.CreateGuestUser(ctx, "guest@example.com", "Guest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := h.store.CreateComment(ctx, store.CreateCommentInput{
+		PostID: post.ID, AuthorID: guest.ID, Content: "Nie jestem zainteresowany.", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.AddMailThread(ctx, "inbound-guest@example.com", &post.ID, &original.ID); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := h.store.CreateComment(ctx, store.CreateCommentInput{
+		PostID: post.ID, AuthorID: h.admin.ID, ParentID: &original.ID,
+		Content: "@" + guest.Username + "\n\nCześć, rozumiem wątpliwości.", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.svc.NotifyComment(ctx, h.admin, reply, post, h.space)
+	if n, err := h.svc.SendOnce(ctx); err != nil || n != 1 {
+		t.Fatalf("send: n=%d err=%v", n, err)
+	}
+	raw := string(h.sender.sent[0].raw)
+	for _, want := range []string{
+		"Subject: Re: Propozycja publikowania",
+		"In-Reply-To: <inbound-guest@example.com>",
+		"References: <inbound-guest@example.com>",
+		"X-Relay-Post-Id: " + post.ID,
+	} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("missing %q in outbound:\n%s", want, raw)
+		}
+	}
+	for _, unwanted := range []string{"[relay:", "Open in Relay", "Reply to this email", "@" + guest.Username} {
+		if strings.Contains(raw, unwanted) {
+			t.Fatalf("unwanted %q leaked into outbound:\n%s", unwanted, raw)
+		}
+	}
+}

@@ -260,6 +260,27 @@ func (s *Store) MailThreadByMessageID(ctx context.Context, messageID string) (*M
 	return &t, nil
 }
 
+// MailThreadForComment returns the newest Message-ID mapped to a comment.
+func (s *Store) MailThreadForComment(ctx context.Context, commentID string) (*MailThread, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT message_id,post_id,comment_id,created_at
+		FROM mail_threads WHERE comment_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, commentID)
+	var t MailThread
+	var post, comment sql.NullString
+	if err := row.Scan(&t.MessageID, &post, &comment, &t.CreatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if post.Valid {
+		t.PostID = &post.String
+	}
+	if comment.Valid {
+		t.CommentID = &comment.String
+	}
+	return &t, nil
+}
+
 // LatestMailThreadForPost returns the newest Message-ID mapped to a post.
 func (s *Store) LatestMailThreadForPost(ctx context.Context, postID string) (*MailThread, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT message_id,post_id,comment_id,created_at

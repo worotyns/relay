@@ -575,7 +575,7 @@ func (s *Service) EnqueueTest(ctx context.Context, to string) error {
 		ToEmail:  to,
 		Subject:  "Relay mail test",
 		BodyText: "This is a test message from Relay. If you can read it, outbound SMTP works.",
-		BodyHTML: renderHTMLNotification("This is a test message from Relay. If you can read it, outbound SMTP works.", s.cfg.Server.BaseURL, s.cfg.Mail.DefaultSpace, ""),
+		BodyHTML: renderHTMLNotification("This is a test message from Relay. If you can read it, outbound SMTP works."),
 	}); err != nil {
 		return err
 	}

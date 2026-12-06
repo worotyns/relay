@@ -104,6 +104,8 @@ export function InlineThread({ postId, spaceSlug, onCollapse }: InlineThreadProp
           postId={postId}
           spaceSlug={spaceSlug}
           target={target}
+          postAuthor={thread.post.author}
+          postContent={thread.post.content}
           mentionAuthor={thread.post.author.user_type === 'agent' ? thread.post.author.username : undefined}
           onClearTarget={() => {
             setTarget(null)

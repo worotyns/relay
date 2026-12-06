@@ -13,6 +13,7 @@ import (
 	"net"
 	netmail "net/mail"
 	"net/smtp"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -176,12 +177,11 @@ func (s *Service) composeNotification(ctx context.Context, user *store.User, pos
 	if comment != nil && comment.ID != "" {
 		headers["X-Relay-Comment-Id"] = comment.ID
 	}
-	if prev, err := s.store.LatestMailThreadForPost(ctx, post.ID); err == nil && prev.MessageID != "" {
-		headers["In-Reply-To"] = "<" + prev.MessageID + ">"
-		headers["References"] = "<" + prev.MessageID + ">"
+	for key, value := range s.threadHeaders(ctx, post.ID, comment) {
+		headers[key] = value
 	}
 	text := commentBodyForEmail(comment, post)
-	htmlBody := renderHTMLNotification(text, s.cfg.Server.BaseURL, slug, post.ID)
+	htmlBody := renderHTMLNotification(text)
 	headersJSON := store.MarshalHeaders(headers)
 	return store.MailOutbox{
 		UserID:      &user.ID,
@@ -205,11 +205,13 @@ func notificationSubject(post *store.Post, comment *store.Comment) string {
 	if utf8.RuneCountInString(title) > 90 {
 		title = string([]rune(title)[:90])
 	}
-	prefix := "[#" + post.Space.Slug + "] "
-	if comment != nil {
-		prefix = "Re: " + prefix
+	if title == "" {
+		title = "(no subject)"
 	}
-	return prefix + title + " [relay:" + post.ID + "]"
+	if comment != nil {
+		return "Re: " + title
+	}
+	return title
 }
 
 func firstLine(s string) string {
@@ -229,31 +231,58 @@ func stripMarkdownHeading(s string) string {
 }
 
 func commentBodyForEmail(comment *store.Comment, post *store.Post) string {
-	var b strings.Builder
+	author := post.Author.DisplayName
+	body := post.Content
 	if comment != nil {
-		b.WriteString(comment.Content)
-		b.WriteString("\n\n")
-		b.WriteString("— ")
-		b.WriteString(comment.Author.DisplayName)
-		b.WriteString(" in #")
-		b.WriteString(post.Space.Slug)
-	} else {
-		b.WriteString(post.Content)
+		author = comment.Author.DisplayName
+		body = comment.Content
+	}
+	body = stripGuestMentions(body)
+	var b strings.Builder
+	b.WriteString(body)
+	if name := strings.TrimSpace(author); name != "" {
 		b.WriteString("\n\n— ")
-		b.WriteString(post.Author.DisplayName)
-		b.WriteString(" in #")
-		b.WriteString(post.Space.Slug)
+		b.WriteString(name)
 	}
 	return strings.TrimSpace(b.String())
 }
 
-func renderHTMLNotification(text, baseURL, slug, postID string) string {
+var guestMentionPattern = regexp.MustCompile(`(?i)@mail-[0-9a-f]+\b`)
+
+// Guest usernames are an internal routing detail; never expose them to the
+// recipient of a notification.
+func stripGuestMentions(body string) string {
+	return strings.TrimSpace(guestMentionPattern.ReplaceAllString(body, ""))
+}
+
+func renderHTMLNotification(text string) string {
 	escaped := html.EscapeString(text)
 	escaped = strings.ReplaceAll(escaped, "\n", "<br>")
-	link := strings.TrimRight(baseURL, "/") + "/s/" + slug + "/p/" + postID
-	return `<div style="font:14px/1.5 system-ui,sans-serif;color:#111">` + escaped +
-		`<p style="margin-top:18px"><a href="` + html.EscapeString(link) + `">Open in Relay</a></p>` +
-		`<p style="color:#666;font-size:12px">Reply to this email to post a comment. Automated mail is not processed.</p></div>`
+	return `<div style="font:14px/1.5 system-ui,sans-serif;color:#111">` + escaped + `</div>`
+}
+
+// threadHeaders links an outbound message to the guest message being answered.
+// Prefer the parent comment's inbound Message-ID so replies stay in the same
+// mail thread instead of only sharing a post-level subject.
+func (s *Service) threadHeaders(ctx context.Context, postID string, comment *store.Comment) map[string]string {
+	var prev *store.MailThread
+	if comment != nil && comment.ParentID != nil {
+		if thread, err := s.store.MailThreadForComment(ctx, *comment.ParentID); err == nil {
+			prev = thread
+		}
+	}
+	if prev == nil {
+		if thread, err := s.store.LatestMailThreadForPost(ctx, postID); err == nil {
+			prev = thread
+		}
+	}
+	if prev == nil || prev.MessageID == "" {
+		return nil
+	}
+	return map[string]string{
+		"In-Reply-To": "<" + prev.MessageID + ">",
+		"References":  "<" + prev.MessageID + ">",
+	}
 }
 
 // buildRawMessage renders a multipart/alternative RFC 5322 message.
@@ -282,9 +311,6 @@ func buildRawMessage(from, to, subject, replyTo string, headers map[string]strin
 	for key, value := range headers {
 		switch strings.ToLower(key) {
 		case "from", "to", "subject", "date", "mime-version", "auto-submitted", "precedence", "reply-to":
-			continue
-		}
-		if strings.HasPrefix(strings.ToLower(key), "x-relay-") {
 			continue
 		}
 		writeHeader(key, value)

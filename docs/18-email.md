@@ -69,9 +69,15 @@ The plus suffix is validated against `spaces.slug` and the sender's write access
 - On mention/reply/watch (per user preferences), enqueue `mail_outbox`:
   - `To` the user, `Reply-To: inbox+<space>@domain`,
     `Message-ID: <relay.<post-id>.<comment-id>@domain>`,
-    `In-Reply-To`/`References` of the thread,
+    `In-Reply-To`/`References` pointing at the guest message being answered,
     `Auto-Submitted: auto-generated`.
-  - multipart text + simple escaped HTML; the full user content is in the body.
+  - Subject is just `Re: <post title>`; Relay IDs live in `X-Relay-Post-Id` /
+    `X-Relay-Comment-Id` headers, never in the subject.
+  - multipart text + simple escaped HTML; the body is the user content plus
+    `— <author display name>`. Guest usernames (`@mail-…`) are stripped, and there is no
+    Relay footer or “open in Relay” link.
+- When replying in the stream to an email guest, the reply box shows an
+  “This reply will also be emailed to …” banner and an optional To/Subject/Body preview.
 - SMTP worker retries with backoff; durable rows survive restarts.
 - Suppress loops: ignore `Auto-Submitted`, `Precedence: bulk`, `X-Autoreply`, and mail
   whose From is the Relay address. Do not email the author of the triggering message.

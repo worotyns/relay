@@ -3328,3 +3328,50 @@ hr {
   font-size: 0.9em;
   font-weight: 400;
 }
+
+/* reply email warning + preview */
+.reply-email-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+  padding: 4px 7px;
+  border: 1px solid color-mix(in srgb, var(--cyan) 35%, var(--border));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--cyan) 7%, transparent);
+  color: var(--fg-muted);
+  font-size: 10.5px;
+}
+
+.reply-email-banner button {
+  margin-left: auto;
+  color: var(--cyan);
+  font-size: 10px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.reply-email-preview {
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+}
+
+.reply-email-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  color: var(--fg-muted);
+  font-size: 10px;
+}
+
+.reply-email-body {
+  margin: 6px 0 0;
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
