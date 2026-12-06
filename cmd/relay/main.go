@@ -225,7 +225,7 @@ func runServer() error {
 		log.Info("mail worker started", "driver", cfg.Mail.Inbound.Driver,
 			"address", cfg.Mail.Address, "poll_seconds", cfg.Mail.Inbound.PollSeconds)
 	}
-	if cfg.Mail.Enabled && cfg.Mail.Outbound.Enabled && cfg.SMTP.Host != "" {
+	if cfg.Mail.Outbound.Enabled && cfg.SMTP.Host != "" {
 		go mailWorker.RunOutbox(ctx)
 	}
 

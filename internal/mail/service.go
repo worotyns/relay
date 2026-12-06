@@ -99,7 +99,7 @@ func (s *Service) Enabled() bool { return s != nil && s.cfg.Mail.Enabled }
 
 // ManualEnabled reports whether users may send email from Relay.
 func (s *Service) ManualEnabled() bool {
-	return s != nil && s.cfg.Mail.Enabled && s.cfg.Mail.Outbound.Enabled && s.cfg.Mail.Outbound.ManualSend
+	return s != nil && s.cfg.Mail.Outbound.Enabled && s.cfg.Mail.Outbound.ManualSend && s.sender != nil
 }
 
 // PollOnce fetches and processes all currently visible messages.
@@ -568,7 +568,7 @@ func (s *Service) Test(ctx context.Context) error {
 
 // EnqueueTest enqueues a test outbound message.
 func (s *Service) EnqueueTest(ctx context.Context, to string) error {
-	if !s.cfg.Mail.Enabled || !s.cfg.Mail.Outbound.Enabled {
+	if !s.cfg.Mail.Outbound.Enabled || s.sender == nil {
 		return fmt.Errorf("%w: outbound mail is disabled", store.ErrInvalid)
 	}
 	if _, err := s.store.EnqueueMailOutbox(ctx, store.MailOutbox{
@@ -657,7 +657,7 @@ func (s *Service) poll(ctx context.Context) {
 
 // RunOutbox retries queued notifications until cancelled.
 func (s *Service) RunOutbox(ctx context.Context) {
-	if !s.cfg.Mail.Enabled || !s.cfg.Mail.Outbound.Enabled || s.sender == nil {
+	if !s.cfg.Mail.Outbound.Enabled || s.sender == nil {
 		return
 	}
 	s.drainOutbox(ctx)

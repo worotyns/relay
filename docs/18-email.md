@@ -118,6 +118,9 @@ body by default; quarantine may keep a bounded raw copy for admin review.
 
 ## Config sketch
 
+`mail.enabled` gates inbound polling. Outbound and manual send are gated separately by
+`mail.outbound.enabled` / `manual_send`; a Relay instance can send without IMAP/POP3.
+
 ```yaml
 mail:
   enabled: true

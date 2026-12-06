@@ -135,7 +135,7 @@ func (s *Service) shouldEmail(ctx context.Context, user *store.User, kind Notify
 
 // notifyUser enqueues one email if the user's preferences allow it.
 func (s *Service) notifyUser(ctx context.Context, user *store.User, kind NotifyKind, post *store.Post, comment *store.Comment) error {
-	if !s.cfg.Mail.Enabled || !s.cfg.Mail.Outbound.Enabled || s.sender == nil {
+	if !s.cfg.Mail.Outbound.Enabled || s.sender == nil {
 		return nil
 	}
 	if user == nil || user.Email == "" || user.UserType == "agent" {
@@ -353,7 +353,7 @@ func plusAddress(address, slug string) string {
 
 // SendOnce drains the outbox once. Failures are retained with backoff.
 func (s *Service) SendOnce(ctx context.Context) (int, error) {
-	if !s.cfg.Mail.Enabled || !s.cfg.Mail.Outbound.Enabled || s.sender == nil {
+	if !s.cfg.Mail.Outbound.Enabled || s.sender == nil {
 		return 0, nil
 	}
 	if _, err := s.store.RequeueMailOutbox(ctx); err != nil && s.log != nil {

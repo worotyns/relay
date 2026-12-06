@@ -27,7 +27,7 @@ type ManualMessage struct {
 // SendManual validates and enqueues one durable outbox row per recipient.
 // Cc/Bcc are fan-out copies; Bcc addresses never appear in headers.
 func (s *Service) SendManual(ctx context.Context, in ManualMessage) ([]string, error) {
-	if !s.cfg.Mail.Enabled || !s.cfg.Mail.Outbound.Enabled || !s.cfg.Mail.Outbound.ManualSend {
+	if !s.cfg.Mail.Outbound.Enabled || !s.cfg.Mail.Outbound.ManualSend || s.sender == nil {
 		return nil, fmt.Errorf("%w: manual email is disabled", store.ErrForbidden)
 	}
 	if s.sender == nil {

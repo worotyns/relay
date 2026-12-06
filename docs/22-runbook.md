@@ -214,7 +214,9 @@ artifacts and have attachments, revisions, and backlinks.
 
 ## 10. Email
 
-Enable in `config.yaml` (or use env overrides where available):
+`mail.enabled` controls **inbound** polling. Outbound (notifications and `/mail`) is
+controlled by `mail.outbound.enabled` + `manual_send`, so manual email can work with
+inbound disabled. Enable both for the full two-way interface:
 
 ```yaml
 mail:
