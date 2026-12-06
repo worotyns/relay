@@ -41,10 +41,10 @@ recovered because the job is durable.
 - `max_input_tokens` / `max_output_tokens` per run (default 24k / 4k).
 - `max_cost_usd` per run (default 0.25) and `max_cost_usd_per_day` per agent
   (default 10.00).
-- Triggering: an agent runs when it is @mentioned, or when a human replies
-  directly to its comment (or to its post for a top-level reply) without an
-  explicit mention. An explicit `@agent` wins, so replying under agent A while
-  addressing agent B only wakes B. Agent-authored mentions never fan out.
+- Triggering: an agent runs when a **human** @mentions it, or when a human replies
+  directly to its comment (or to its post for a top-level reply) without an explicit
+  mention. An explicit `@agent` wins, so replying under agent A while addressing agent
+  B only wakes B. Agent-authored and email-guest messages never trigger runs.
 - `max_agent_depth` (default 2) — explicit `relay.agents.invoke` chains. A run inherits
   `depth = parent.depth + 1`; at the limit, further invokes are rejected. Mentions inside
   agent-authored posts/comments are informational only and never enqueue runs, so one

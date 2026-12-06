@@ -461,6 +461,12 @@ func TestWorkerUsesOutboundMCPTools(t *testing.T) {
 func TestWorkerMailPrepareSuppressesFinalComment(t *testing.T) {
 	st := newRuntimeStore(t)
 	f := newRuntimeFixture(t, st)
+	parent, err := st.CreateComment(context.Background(), store.CreateCommentInput{
+		PostID: f.post.ID, AuthorID: f.admin.ID, Content: "Please draft an email", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	fake := &fakeProvider{
 		postID:    f.post.ID,
 		toolFirst: true,
@@ -470,7 +476,7 @@ func TestWorkerMailPrepareSuppressesFinalComment(t *testing.T) {
 	srv := httptest.NewServer(fake)
 	defer srv.Close()
 	worker := newTestWorker(t, st, srv.URL)
-	run, err := st.CreateRun(context.Background(), f.agent.ID, f.space.ID, &f.post.ID, nil, "", 0, nil)
+	run, err := st.CreateRun(context.Background(), f.agent.ID, f.space.ID, &f.post.ID, &parent.ID, "", 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,10 +494,13 @@ func TestWorkerMailPrepareSuppressesFinalComment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(thread.Comments) != 1 {
-		t.Fatalf("expected one draft comment, got %d", len(thread.Comments))
+	if len(thread.Comments) != 1 || len(thread.Comments[0].Replies) != 1 {
+		t.Fatalf("expected one reply draft under the parent, got %+v", thread.Comments)
 	}
-	comment := thread.Comments[0]
+	comment := thread.Comments[0].Replies[0]
+	if comment.ParentID == nil || *comment.ParentID != parent.ID {
+		t.Fatalf("draft parent = %v, want %s", comment.ParentID, parent.ID)
+	}
 	if comment.EmailCard == nil || !comment.EmailCard.Draft {
 		t.Fatalf("draft card missing: %+v", comment.EmailCard)
 	}

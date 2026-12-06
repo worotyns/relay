@@ -569,6 +569,16 @@ func resolveMentionsTx(ctx context.Context, tx *sql.Tx, content, actorID string,
 	if maxDepth <= 0 {
 		maxDepth = 2
 	}
+	// Only humans may wake agents. Email guests and agent-authored messages can
+	// mention people for context, but must not trigger a run (prompt-injection
+	// and mail-loop safety).
+	canTriggerAgents := false
+	var actorType string
+	var actorGuest int
+	if err := tx.QueryRowContext(ctx, `SELECT user_type,is_email_guest FROM users WHERE id = ?`,
+		actorID).Scan(&actorType, &actorGuest); err == nil {
+		canTriggerAgents = actorType == "human" && actorGuest == 0
+	}
 	ph := placeholders(len(usernames))
 	args := stringsToAny(usernames)
 	rows, err := tx.QueryContext(ctx, `SELECT id,username,user_type FROM users
@@ -594,7 +604,7 @@ func resolveMentionsTx(ctx context.Context, tx *sql.Tx, content, actorID string,
 	// A direct reply to an agent triggers that agent even without an explicit
 	// @mention. An explicit agent mention wins, so a reply threading under one
 	// agent but addressed to another only wakes the addressed one.
-	if implicitUserID != "" && depth == 0 && depth < maxDepth {
+	if canTriggerAgents && implicitUserID != "" && depth == 0 && depth < maxDepth {
 		explicitAgent := false
 		for _, m := range found {
 			if m.userType == "agent" && m.id != actorID {
@@ -634,7 +644,7 @@ func resolveMentionsTx(ctx context.Context, tx *sql.Tx, content, actorID string,
 		// Mentions inside agent-authored content are informational: they must not
 		// spawn more runs. Agents delegate explicitly with relay.agents.invoke, so
 		// one human mention never fans out to every agent in the Space.
-		if m.userType != "agent" || depth > 0 || depth >= maxDepth {
+		if !canTriggerAgents || m.userType != "agent" || depth > 0 || depth >= maxDepth {
 			continue
 		}
 		var agentID, model string

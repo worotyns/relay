@@ -136,3 +136,46 @@ func TestToggleCommentTask(t *testing.T) {
 		t.Fatal("non-author changed the task list")
 	}
 }
+
+func TestEmailGuestReplyDoesNotWakeAgent(t *testing.T) {
+	st, admin, sp := collectionFixture(t)
+	ctx := context.Background()
+	agent, err := st.CreateAgent(ctx, "writer", "Writer", "openrouter", "test/model", "x", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSpaceAgent(ctx, sp.ID, agent.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	guest, err := st.CreateGuestUser(ctx, "guest@example.com", "Guest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	post, err := st.CreatePost(ctx, store.CreatePostInput{
+		SpaceID: sp.ID, AuthorID: admin.ID, Content: "Email thread", MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	question, err := st.CreateComment(ctx, store.CreateCommentInput{
+		PostID: post.ID, AuthorID: agent.UserID, Content: "Hello from Writer", AgentDepth: 1, MaxAgentDepth: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateComment(ctx, store.CreateCommentInput{
+		PostID: post.ID, AuthorID: guest.ID, ParentID: &question.ID,
+		Content: "Rymy srymy, bez wzmianki.", MaxAgentDepth: 2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateComment(ctx, store.CreateCommentInput{
+		PostID: post.ID, AuthorID: guest.ID, ParentID: &question.ID,
+		Content: "@writer nie budź się.", MaxAgentDepth: 2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if runs, _ := st.ListRuns(ctx, agent.ID, 10); len(runs) != 0 {
+		t.Fatalf("email guest woke the agent: %+v", runs)
+	}
+}
