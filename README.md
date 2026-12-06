@@ -124,6 +124,28 @@ task mail:poll       # one inbound poll
 
 `make build` produces `bin/relay` with the frontend embedded.
 
+### Manual image package (GitHub Actions)
+
+**Actions → Package relay image → Run workflow** builds `relay:<tag>` (default
+`latest`) and uploads a downloadable image tarball — no registry push, manual trigger
+only. Choose `linux/amd64` or `linux/arm64`; the artifact contains:
+
+```
+relay-latest-linux-amd64.tar.gz
+relay-latest-linux-amd64.tar.gz.sha256
+README-relay-latest-linux-amd64.txt
+```
+
+Load and run:
+
+```bash
+docker load < relay-latest-linux-amd64.tar.gz
+docker run --rm -p 8080:8080 -v relay_data:/data \
+  -e RELAY_BASE_URL=http://localhost:8080 relay:latest
+```
+
+Workflow: [`.github/workflows/package-relay.yml`](.github/workflows/package-relay.yml).
+
 ## Production (Fly.io)
 
 One machine, one volume, Litestream supervision, separate uploads and backup buckets.
@@ -153,6 +175,7 @@ configs/          example configuration
 docs/             product/technical documentation
 Taskfile.yml      task runner (dev, test, build, doctor, backup, mail)
 docker-compose.yml local podman stack
+.github/workflows/ manual image packaging
 ```
 
 ## Security
