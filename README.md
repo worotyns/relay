@@ -10,16 +10,21 @@ shared OpenPGP Vault that the server can never read.
 - **Keyboard-first.** `Cmd/Ctrl+K`, `J/K`, `R`, `N`, `/`, `?`.
 - **Light or dark.** System-following theme by default; switch in `Cmd/Ctrl+K`.
 - **One instance, many Spaces.** One SQLite database, shared visibility, role overrides.
-- **Agents are participants.** Mention an agent; a durable SQLite job runs it. Agents can
-  create posts/comments, use outbound MCP tools, and invoke subagents within depth limits.
+- **Agents are participants.** Mention or reply to an agent; a durable SQLite job runs it.
+  Agents can create posts/comments, use outbound MCP tools, invoke subagents within depth
+  limits, and get sanitized failure reasons in the UI. Per-agent Relay permissions are
+  editable in Settings.
 - **Client-side Vault.** OpenPGP.js encrypts notes and post secrets before anything leaves
   the browser. Attachments are encrypted separately; the server stores ciphertext only.
-- **Stream controls.** Pins, archive, move between Spaces, thread watches, interactive
-  todos, Markdown, Mermaid diagrams, encrypted post secrets and per-Space reaction
-  palettes.
-- **Structured knowledge.** Markdown artifacts with `$artifact.md` references and
-  backlinks, plus JSON-Schema collections that agents can add to and query (`count`,
-  `sum`, filters).
+- **Stream controls.** Pins, archive, move between Spaces, arbitrary-depth replies, thread
+  watches, interactive todos (also in replies), Markdown, Mermaid diagrams, encrypted post
+  secrets and per-Space reaction palettes.
+- **Structured knowledge.** Markdown artifacts with `$artifact.md` references, backlinks
+  and source/preview/split views; JSON-Schema collections with `%collection` references,
+  agent-created schemas and safe `count`/`sum`/filter queries.
+- **Cost telemetry.** Every terminal agent run is appended to a per-Space `llm_costs`
+  collection: provider, model, tokens, cost, iterations, tool calls, duration and the
+  triggering post/comment. Ask an agent for spend or failure statistics.
 - **Email.** Inbound IMAP/POP3 routing to Spaces, SMTP replies, email-only guests and a
   manual `/mail` card.
 - **Tiny deployment.** One Go process, one Fly volume, two private Tigris buckets.
@@ -37,6 +42,8 @@ the practical setup guide in [`docs/22-runbook.md`](docs/22-runbook.md).
 | 4 | Agents: OpenRouter, jobs, tools, limits, MCP in/out | implemented |
 | 5 | Vault: OpenPGP keys, encrypted notes/attachments/secrets | implemented |
 | 6 | Hardening, diagnostics, CLI, release | in progress |
+| 7 | Post-roadmap: post moves, collections, artifacts, `llm_costs` | implemented |
+| 8 | Email: IMAP/POP3 inbound, SMTP outbound, guests, `/mail` | implemented |
 
 “Implemented” means code and automated tests exist. The following still need operator
 verification before calling a release production-ready:
@@ -44,6 +51,7 @@ verification before calling a release production-ready:
 - Fly deploy + Litestream restore drill (the user will run this);
 - real OpenRouter key/model run (the local fake-provider flow is covered);
 - real-device PWA install and Web Push delivery;
+- real IMAP/SMTP round-trip against the target provider (the fake flow is covered);
 - multi-device Vault/secret decryption and re-encryption after a member joins.
 
 Status is updated only when a feature has a working implementation and a test or a
@@ -110,6 +118,8 @@ npm --prefix web run typecheck
 npm --prefix web run test
 npm --prefix web run build
 docker build -t relay .
+task mail:test       # IMAP/POP3 connection check (when mail is configured)
+task mail:poll       # one inbound poll
 ```
 
 `make build` produces `bin/relay` with the frontend embedded.
@@ -135,7 +145,7 @@ for heavier agent use. Keep exactly one machine.
 
 ```
 cmd/relay/        entrypoint and CLI (version, doctor, backup, migrate, create-admin)
-internal/         server, auth, store, spaces/timeline, agents, jobs, vault, media, …
+internal/         server, auth, store, spaces/timeline, agents, collections, artifacts, mail, jobs, vault, media, …
 migrations/       numbered SQL migrations
 web/              React PWA
 api/openapi.yaml  OpenAPI 3.1
