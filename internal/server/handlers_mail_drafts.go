@@ -199,9 +199,14 @@ func (s *Server) handleDiscardMailDraft(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if card.CommentID != nil {
-		_ = s.store.DeleteComment(r.Context(), *card.CommentID, u.ID, u.IsInstanceAdmin)
+		if err := s.store.DeleteDraftComment(r.Context(), *card.CommentID); err != nil {
+			// Fall back to a tombstone only when someone already replied.
+			_ = s.store.DeleteComment(r.Context(), *card.CommentID, u.ID, u.IsInstanceAdmin)
+		}
 	} else if card.PostID != nil {
-		_ = s.store.DeletePost(r.Context(), *card.PostID, u.ID, u.IsInstanceAdmin)
+		if err := s.store.DeleteDraftPost(r.Context(), *card.PostID); err != nil {
+			_ = s.store.DeletePost(r.Context(), *card.PostID, u.ID, u.IsInstanceAdmin)
+		}
 	}
 	_, _ = s.events.Emit(r.Context(), "mail.updated", sp.ID, u.ID, map[string]any{
 		"card_id": card.ID, "status": "discarded",

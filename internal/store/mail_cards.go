@@ -141,6 +141,35 @@ func (s *Store) MailCardBcc(ctx context.Context, cardID string) ([]string, error
 	return out, nil
 }
 
+// DeleteDraftComment removes an agent-created draft comment without leaving a
+// [deleted] tombstone. Returns ErrConflict if someone has already replied.
+func (s *Store) DeleteDraftComment(ctx context.Context, commentID string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM comments WHERE id = ?
+		AND NOT EXISTS (SELECT 1 FROM comments WHERE parent_id = ?)`, commentID, commentID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrConflict
+	}
+	return nil
+}
+
+// DeleteDraftPost removes an agent-created draft post if no comments exist.
+func (s *Store) DeleteDraftPost(ctx context.Context, postID string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM posts WHERE id = ?
+		AND NOT EXISTS (SELECT 1 FROM comments WHERE post_id = ?)`, postID, postID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrConflict
+	}
+	return nil
+}
+
 // DeleteMailCard removes a draft card.
 func (s *Store) DeleteMailCard(ctx context.Context, cardID string) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM mail_cards WHERE id = ? AND draft = 1`, cardID)

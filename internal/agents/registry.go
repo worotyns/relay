@@ -831,10 +831,12 @@ func (r *Registry) mailPrepare(ctx context.Context, cc CallContext, args map[str
 		r.emit(ctx, "post.created", sp.ID, cc.ActorID, post)
 	}
 
-	card, err := r.store.CreateMailDraftCard(ctx, postID, nil, cc.ActorID,
-		to, ccList, bcc, subject, body)
+	var card *store.EmailCard
 	if commentID != nil {
 		card, err = r.store.CreateMailDraftCard(ctx, nil, commentID, cc.ActorID,
+			to, ccList, bcc, subject, body)
+	} else {
+		card, err = r.store.CreateMailDraftCard(ctx, postID, nil, cc.ActorID,
 			to, ccList, bcc, subject, body)
 	}
 	if err != nil {

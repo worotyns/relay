@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { MoreHorizontal, Pencil, Reply, Trash2 } from 'lucide-react'
+import { MoreHorizontal, Pencil, Reply, Sparkles, Trash2 } from 'lucide-react'
 import { useAuth } from '../app/AuthContext'
 import { api, errorMessage } from '../lib/api'
 import type { Comment } from '../lib/types'
@@ -11,6 +11,7 @@ import { Markdown } from './Markdown'
 import { Reactions } from './Reactions'
 import { RelativeTime } from './RelativeTime'
 import { Popover } from './Popover'
+import { ReplyWithAgentDialog } from './ReplyWithAgentDialog'
 
 interface CommentItemProps {
   comment: Comment
@@ -25,6 +26,7 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: 
   const queryClient = useQueryClient()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [agentOpen, setAgentOpen] = useState(false)
   const [editContent, setEditContent] = useState(comment.content)
   const [busy, setBusy] = useState(false)
   const [editBusy, setEditBusy] = useState(false)
@@ -118,6 +120,12 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: 
                   <Reply size={13} />
                   Reply to @{comment.author.username}
                 </button>
+                {spaceSlug && (
+                  <button type="button" role="menuitem" className="menu-item" onClick={() => setAgentOpen(true)}>
+                    <Sparkles size={13} className="text-purple" />
+                    Reply with agent…
+                  </button>
+                )}
                 {canEdit && (
                   <button
                     type="button"
@@ -238,6 +246,15 @@ export function CommentItem({ comment, postId, depth = 0, spaceSlug, onReply }: 
             />
           ))}
         </ul>
+      )}
+      {spaceSlug && (
+        <ReplyWithAgentDialog
+          open={agentOpen}
+          spaceSlug={spaceSlug}
+          postId={postId}
+          commentId={comment.id}
+          onClose={() => setAgentOpen(false)}
+        />
       )}
       {confirmDelete && (
         <ConfirmDialog

@@ -214,6 +214,7 @@ func (s *Server) handleInvokeAgent(w http.ResponseWriter, r *http.Request) {
 		SpaceSlug string `json:"space_slug"`
 		Prompt    string `json:"prompt"`
 		PostID    string `json:"post_id"`
+		CommentID string `json:"comment_id"`
 	}
 	if err := decodeJSON(w, r, &in, 64<<10); err != nil {
 		s.fail(w, r, err)
@@ -236,7 +237,7 @@ func (s *Server) handleInvokeAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "validation_failed", "Prompt is too long.")
 		return
 	}
-	var postID *string
+	var postID, commentID *string
 	if in.PostID != "" {
 		post, err := s.store.GetPost(r.Context(), in.PostID, u.ID)
 		if err != nil {
@@ -249,7 +250,29 @@ func (s *Server) handleInvokeAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		postID = &post.ID
 	}
-	run, err := s.store.CreateRun(r.Context(), agent.ID, sp.ID, postID, nil,
+	if in.CommentID != "" {
+		comment, err := s.store.GetComment(r.Context(), in.CommentID, u.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		post, err := s.store.GetPost(r.Context(), comment.PostID, u.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if post.Space.ID != sp.ID {
+			writeError(w, r, http.StatusBadRequest, "validation_failed", "Comment is in another Space.")
+			return
+		}
+		if postID != nil && *postID != post.ID {
+			writeError(w, r, http.StatusBadRequest, "validation_failed", "Comment belongs to another post.")
+			return
+		}
+		postID = &post.ID
+		commentID = &comment.ID
+	}
+	run, err := s.store.CreateRun(r.Context(), agent.ID, sp.ID, postID, commentID,
 		strings.TrimSpace(in.Prompt), 0, nil)
 	if err != nil {
 		s.fail(w, r, err)
