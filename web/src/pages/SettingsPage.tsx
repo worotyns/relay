@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Bell, Download, Hash, Keyboard, LogOut, Mail, Plus, RefreshCw, Settings2, Smartphone, Sparkles, Trash2, Users } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, Download, Hash, Keyboard, LogOut, Mail, Plus, RefreshCw, Settings2, Smartphone, Sparkles, Trash2, Users } from 'lucide-react'
 import { useAuth } from '../app/AuthContext'
 import { useUI } from '../app/UIContext'
 import { api, errorMessage } from '../lib/api'
@@ -131,19 +131,32 @@ function ProfileForm() {
 function SpacesSection() {
   const { spaces } = useAuth()
   const { openCreateSpace, openMembers } = useUI()
+  const [showArchived, setShowArchived] = useState(false)
+  const archived = spaces.filter((space) => space.archived_at)
+  const visible = showArchived ? spaces : spaces.filter((space) => !space.archived_at)
   return (
     <section className="settings-section">
       <div className="settings-section-head">
         <h2>Spaces</h2>
-        <button type="button" className="btn btn-sm" onClick={openCreateSpace}>
-          <Plus size={12} />
-          create Space
-        </button>
+        <div className="flex items-center gap-1">
+          {archived.length > 0 && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowArchived((value) => !value)}>
+              <Archive size={12} />
+              {showArchived ? 'hide archived' : `show archived (${archived.length})`}
+            </button>
+          )}
+          <button type="button" className="btn btn-sm" onClick={openCreateSpace}>
+            <Plus size={12} />
+            create Space
+          </button>
+        </div>
       </div>
-      {spaces.length === 0 ? (
-        <div className="text-[11px] text-faint">No Spaces.</div>
+      {visible.length === 0 ? (
+        <div className="text-[11px] text-faint">
+          {archived.length > 0 ? 'No active Spaces. Use “show archived” to restore one.' : 'No Spaces.'}
+        </div>
       ) : (
-        spaces.map((space) => (
+        visible.map((space) => (
           <SpaceRow key={space.id} space={space} onMembers={() => openMembers(space.slug)} />
         ))
       )}
@@ -157,12 +170,32 @@ function SpaceRow({ space, onMembers }: { space: Space; onMembers: () => void })
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [agentsOpen, setAgentsOpen] = useState(false)
+  const [archiving, setArchiving] = useState(false)
   const [name, setName] = useState(space.name)
   const [description, setDescription] = useState(space.description)
   const [reactions, setReactions] = useState((space.reaction_emojis ?? []).join(', '))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const isAdmin = Boolean(user?.is_instance_admin || space.role === 'admin')
+
+  const toggleArchive = async () => {
+    const next = !space.archived_at
+    if (next && !window.confirm(`Archive #${space.slug}? It becomes read-only and disappears from Space switching.`)) {
+      return
+    }
+    setArchiving(true)
+    setError(null)
+    try {
+      await api.patch(`/spaces/${space.slug}`, { archived: next })
+      await refresh()
+      await queryClient.invalidateQueries({ queryKey: ['me'] })
+      toast(next ? 'Space archived.' : 'Space restored.', 'success')
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setArchiving(false)
+    }
+  }
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
@@ -213,6 +246,16 @@ function SpaceRow({ space, onMembers }: { space: Space; onMembers: () => void })
             <button type="button" className="btn btn-sm" onClick={() => setEditing((v) => !v)}>
               <Settings2 size={12} />
               edit
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void toggleArchive()}
+              disabled={archiving}
+              title={space.archived_at ? 'Make this Space writable again' : 'Hide from Space switching and make read-only'}
+            >
+              {space.archived_at ? <ArchiveRestore size={12} /> : <Archive size={12} />}
+              {archiving ? 'working…' : space.archived_at ? 'unarchive' : 'archive'}
             </button>
           </>
         )}

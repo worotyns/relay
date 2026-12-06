@@ -148,7 +148,7 @@ export function CommandPalette({
     navigate('/login', { replace: true })
   }
 
-  const spaceItems = spaces
+  const spaceItems = spaces.filter((space) => !space.archived_at)
 
   return (
     <Dialog
