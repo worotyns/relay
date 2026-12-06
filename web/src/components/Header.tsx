@@ -1,9 +1,7 @@
-import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ChevronDown, LogOut } from 'lucide-react'
+import { Link, useLocation } from 'react-router-dom'
+import { ChevronDown } from 'lucide-react'
 import { useAuth } from '../app/AuthContext'
 import { useUI } from '../app/UIContext'
-import { Avatar } from './Avatar'
-import { Popover } from './Popover'
 import { cn } from '../lib/utils'
 
 function paletteKey(): string {
@@ -12,20 +10,14 @@ function paletteKey(): string {
 }
 
 export function Header() {
-  const { user, spaces, logout } = useAuth()
+  const { spaces } = useAuth()
   const { openPalette, openHelp } = useUI()
   const location = useLocation()
-  const navigate = useNavigate()
 
   const spaceMatch = location.pathname.match(/^\/s\/([^/]+)/)
   const current = spaceMatch ? spaces.find((s) => s.slug === spaceMatch[1]) : undefined
   const isAll = location.pathname === '/all'
   const chipLabel = isAll ? 'all activity' : current ? current.slug : 'spaces'
-
-  const signOut = async () => {
-    await logout()
-    navigate('/login', { replace: true })
-  }
 
   return (
     <header className="app-header">
@@ -76,28 +68,6 @@ export function Header() {
           ?
         </button>
 
-        {user && (
-          <Popover
-            label="Account menu"
-            trigger={<Avatar user={user} size={26} />}
-            className="ml-0.5"
-            triggerClassName="header-avatar"
-          >
-            {() => (
-              <>
-                <div className="menu-label">
-                  @{user.username}
-                  {user.is_instance_admin && <span className="ml-1 text-purple">instance admin</span>}
-                </div>
-                <div className="menu-sep" />
-                <button type="button" role="menuitem" className="menu-item danger" onClick={() => void signOut()}>
-                  <LogOut size={13} />
-                  Sign out
-                </button>
-              </>
-            )}
-          </Popover>
-        )}
       </div>
     </header>
   )
